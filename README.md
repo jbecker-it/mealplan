@@ -90,6 +90,15 @@ Zubereitung:
 2. Curry anrühren.
 ```
 
+In der Vorschau wird jede Zutat einer Zutat-Entität zugeordnet. Nicht
+erkannte („Neue Entität“) und unsichere Zeilen („Vorschlag prüfen“, dort
+stehen Rezept-Name und Vorschlag nebeneinander) lassen sich über eine
+**durchsuchbare Auswahlliste** einer bestehenden Zutat zuordnen
+(Suche nach Name, Alias oder Kategorie; ↑/↓ + Enter). Die Zuordnung gilt
+für alle gleichnamigen Zeilen des Imports; optional wird der importierte
+Name als **Alias** gemerkt und beim nächsten Import automatisch erkannt.
+Bereits erkannte Zutaten lassen sich per „ändern“ umhängen.
+
 ## Daten & Backup
 
 Alle Daten (Rezepte, Profile, Plan, Einkaufsliste, Auth) liegen in einer

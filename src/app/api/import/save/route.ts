@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { ParsedRecipe } from "@/lib/parser";
 import { requireAuth } from "@/lib/auth";
-import { upsertIngredient, upsertTag } from "@/lib/ingredients";
+import { findIngredientId, upsertIngredient, upsertTag } from "@/lib/ingredients";
 import { normalizeAmount } from "@/lib/units";
 
 export async function POST(req: NextRequest) {
@@ -28,6 +28,8 @@ export interface SaveIngredient {
   suggestion?: { id: number; name: string };
   acceptSuggestion?: boolean;
   newName?: string;
+  /** Bei manueller Zuordnung (matchedId): `name` als Alias der Entität merken */
+  saveAlias?: boolean;
 }
 
 // Grobe REWE-Abteilung für neue Zutaten (in „Zutaten“ jederzeit änderbar)
@@ -55,8 +57,9 @@ function defaultUnitFor(unit?: string): string {
 export async function saveParsed(
   preview: ParsedRecipe[],
   resolutions: Array<{ title: string; ingredients: SaveIngredient[] }>
-): Promise<{ saved: string[]; created: string[] }> {
+): Promise<{ saved: string[]; created: string[]; aliases: string[] }> {
   const created: string[] = [];
+  const aliases: string[] = [];
   const saved: string[] = [];
   const upsertIng = (name: string, category?: string, unit?: string): number => {
     const r = upsertIngredient(name, category || guessCategory(name), defaultUnitFor(unit));
@@ -91,7 +94,19 @@ export async function saveParsed(
         let ingId: number | undefined;
         if (ing.match === "fuzzy" && ing.acceptSuggestion && ing.suggestion)
           ingId = ing.suggestion.id;
-        else if (ing.matchedId != null) ingId = ing.matchedId;
+        else if (ing.matchedId != null) {
+          // Nur Ids übernehmen, die es wirklich gibt — sonst wie „neu“ behandeln
+          const exists = db.prepare("SELECT id FROM ingredient WHERE id = ?").get(ing.matchedId);
+          if (exists) {
+            ingId = Number(ing.matchedId);
+            const aliasName = ing.name?.trim();
+            // Alias nur, wenn der Name noch nirgends (Zutat/Alias) vergeben ist
+            if ((ing as SaveIngredient).saveAlias && aliasName && findIngredientId(aliasName) == null) {
+              db.prepare("INSERT OR IGNORE INTO alias(from_name, ingredient_id) VALUES (?,?)").run(aliasName, ingId);
+              aliases.push(aliasName);
+            }
+          }
+        }
         if (ingId == null) {
           const finalName = ing.newName?.trim() || ing.name.trim();
           if (!finalName) return;
@@ -116,5 +131,5 @@ export async function saveParsed(
     tx();
     saved.push(rec.title);
   }
-  return { saved, created };
+  return { saved, created, aliases };
 }
