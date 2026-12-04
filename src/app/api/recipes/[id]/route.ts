@@ -5,6 +5,7 @@ import { readJson, badJson } from "@/lib/body";
 import { upsertIngredient, upsertTag } from "@/lib/ingredients";
 import { normalizeAmount, parseAmount } from "@/lib/units";
 import { parseSizes, serializeSizes } from "@/lib/servings";
+import { parseProfileIds, serializeProfileIds } from "@/lib/plan";
 
 interface Params {
   params: Promise<{ id: string }>;
@@ -40,6 +41,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
     ...rec,
     slots: String(rec.slots ?? "B,M,A,S").split(",").filter(Boolean),
     servings_allowed: parseSizes(rec.servings_allowed),
+    exclude_profiles: parseProfileIds(rec.exclude_profiles),
     ingredients: ings,
     steps: steps.map((s) => s.text),
     tags: tags.map((t) => t.name),
@@ -71,6 +73,12 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     // Erlaubte Portionen (leer/null = globale Vorgabe 0,5/1/1,5)
     if (body.servings_allowed !== undefined)
       db.prepare("UPDATE recipe SET servings_allowed = ? WHERE id = ?").run(serializeSizes(body.servings_allowed), rid);
+    // Profile, für die das Rezept ausgeschlossen ist (leer/null = für alle)
+    if (body.exclude_profiles !== undefined)
+      db.prepare("UPDATE recipe SET exclude_profiles = ? WHERE id = ?").run(
+        serializeProfileIds(body.exclude_profiles),
+        rid
+      );
     const fields: string[] = [];
     const vals: Array<string | number | null> = [];
     for (const k of ["title", "description"] as const) {

@@ -11,6 +11,20 @@ import { profileTagNames } from "./ingredients";
 import { parseSizes } from "./servings";
 
 export const PLAN_KEY = "current";
+
+/** recipe.exclude_profiles („1,2“) → Profil-IDs, für die das Rezept tabu ist. */
+export function parseProfileIds(raw: unknown): number[] {
+  if (raw == null || raw === "") return [];
+  const arr = Array.isArray(raw) ? raw : String(raw).split(",");
+  return [...new Set(arr.map((x) => Number(String(x).trim())).filter((n) => Number.isInteger(n) && n > 0))].sort(
+    (a, b) => a - b
+  );
+}
+
+export function serializeProfileIds(raw: unknown): string | null {
+  const ids = parseProfileIds(raw);
+  return ids.length ? ids.join(",") : null;
+}
 export type Tpl = "A" | "B";
 const SLOTS = ["B", "M", "A", "S"] as const;
 const MAX_SNAPSHOTS = 40;
@@ -138,7 +152,7 @@ export function loadRecipeOpts(): RecipeOpt[] {
   const recs = db
     .prepare(
       `SELECT r.id, r.title, r.slots, r.kcal, r.protein_g, r.carbs_g, r.fat_g,
-              r.sugar_g, r.salt_g, r.servings_allowed,
+              r.sugar_g, r.salt_g, r.servings_allowed, r.exclude_profiles,
               (SELECT group_concat(t.name, '|') FROM recipe_tag rt
                JOIN tag t ON t.id = rt.tag_id WHERE rt.recipe_id = r.id) AS tags
        FROM recipe r WHERE r.archived = 0 AND r.kcal IS NOT NULL`
@@ -156,5 +170,6 @@ export function loadRecipeOpts(): RecipeOpt[] {
     Sa: r.salt_g == null ? null : Number(r.salt_g),
     tags: String(r.tags || "").split("|").filter(Boolean),
     sizes: parseSizes(r.servings_allowed),
+    excl: parseProfileIds(r.exclude_profiles),
   }));
 }

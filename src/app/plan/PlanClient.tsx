@@ -29,6 +29,7 @@ interface Row {
   title: string;
   servings: number;
   servings_allowed?: number[]; // leer = globale Vorgabe
+  excluded?: boolean; // Rezept ist für dieses Profil ausgeschlossen
   kcal: number;
   p: number;
   c: number;
@@ -468,6 +469,14 @@ export default function PlanClient() {
                               title="Antippen zum Austauschen"
                             >
                               {r.title}
+                              {r.excluded && (
+                                <span
+                                  className="ml-1.5 rounded bg-red-500/20 px-1.5 py-0.5 text-[11px] font-semibold text-red-400"
+                                  title={`Dieses Rezept ist für ${p.name} ausgeschlossen — antippen zum Austauschen oder neu generieren`}
+                                >
+                                  ⚠ ausgeschlossen
+                                </span>
+                              )}
                             </button>
                             <div className="mt-2 flex items-center gap-1 @xl:mt-0 @xl:contents">
                               <div className="flex gap-1 @xl:gap-0.5">

@@ -5,6 +5,7 @@ import { readJson, badJson } from "@/lib/body";
 import { upsertIngredient, upsertTag } from "@/lib/ingredients";
 import { normalizeAmount, parseAmount } from "@/lib/units";
 import { parseSizes, serializeSizes } from "@/lib/servings";
+import { parseProfileIds } from "@/lib/plan";
 
 interface NewIngredient {
   name?: string;
@@ -46,6 +47,7 @@ export async function GET(req: NextRequest) {
       ...r,
       slots: String(r.slots ?? "B,M,A,S").split(",").filter(Boolean),
       servings_allowed: parseSizes(r.servings_allowed),
+      exclude_profiles: parseProfileIds(r.exclude_profiles),
       tags: ((r.tags as string) || "").split("|").filter(Boolean),
     }))
   );

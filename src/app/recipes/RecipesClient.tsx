@@ -18,6 +18,11 @@ interface Rec {
   tags: string[];
   slots: string[];
   servings_allowed?: number[]; // leer = globale Vorgabe
+  exclude_profiles?: number[]; // Profile, für die das Rezept tabu ist
+}
+interface Profile {
+  id: number;
+  name: string;
 }
 
 const fmtSize = (n: number) => String(n).replace(".", ",");
@@ -59,6 +64,9 @@ export default function RecipesClient() {
   const [sel, setSel] = useState<Rec | null>(null);
   const [newTitle, setNewTitle] = useState("");
   const [showForm, setShowForm] = useState(false);
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  // Filter „Für <Profil>“: nur Rezepte, die für dieses Profil NICHT ausgeschlossen sind
+  const [forProfile, setForProfile] = useState<number | null>(null);
 
   const loadTags = useCallback(() => {
     fetch("/api/tags").then((r) => r.json()).then(setTags).catch(() => {});
@@ -74,6 +82,14 @@ export default function RecipesClient() {
 
   useEffect(load, [load]);
   useEffect(loadTags, [loadTags]);
+  useEffect(() => {
+    fetch("/api/profiles")
+      .then((r) => r.json())
+      .then((d: { profiles: Profile[] }) => setProfiles(d.profiles.map((p) => ({ id: p.id, name: p.name }))))
+      .catch(() => {});
+  }, []);
+  const profileName = (id: number) => profiles.find((p) => p.id === id)?.name ?? `Profil ${id}`;
+  const shown = forProfile == null ? recs : recs.filter((r) => !r.exclude_profiles?.includes(forProfile));
 
   const toggleTag = (id: number) =>
     setTagFilter((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]));
@@ -123,7 +139,7 @@ export default function RecipesClient() {
           className="rounded-lg border border-line bg-card px-3 py-1.5 text-sm outline-none focus:border-accent"
         />
         <span className="flex-1" />
-        <span className="text-sm text-muted">{recs.length} Rezepte</span>
+        <span className="text-sm text-muted">{shown.length} Rezepte</span>
         <button onClick={() => setShowForm(true)} className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-background hover:opacity-90">
           + Neu
         </button>
@@ -148,11 +164,23 @@ export default function RecipesClient() {
             #{t.name} <span className="opacity-60">{t.recipe_count}</span>
           </button>
         ))}
-        {(tagFilter.length > 0 || favOnly) && (
+        {profiles.length > 1 &&
+          profiles.map((p) => (
+            <button
+              key={p.id}
+              onClick={() => setForProfile((v) => (v === p.id ? null : p.id))}
+              title={`Nur Rezepte, die für ${p.name} nicht ausgeschlossen sind`}
+              className={`rounded-full px-3 py-1 text-sm ${forProfile === p.id ? "bg-accent font-semibold text-background" : "bg-card text-muted hover:text-foreground"}`}
+            >
+              Für {p.name}
+            </button>
+          ))}
+        {(tagFilter.length > 0 || favOnly || forProfile != null) && (
           <button
             onClick={() => {
               setTagFilter([]);
               setFavOnly(false);
+              setForProfile(null);
             }}
             className="px-2 text-sm text-muted underline hover:text-foreground"
           >
@@ -176,14 +204,14 @@ export default function RecipesClient() {
         </div>
       )}
 
-      {recs.length === 0 && (
+      {shown.length === 0 && (
         <div className="rounded-xl border border-dashed border-line bg-card p-10 text-center text-muted">
-          Keine Rezepte {tagFilter.length || favOnly || q ? "für diesen Filter" : "— über „Import“ oder „+ Neu“ anlegen"}.
+          Keine Rezepte {tagFilter.length || favOnly || q || forProfile != null ? "für diesen Filter" : "— über „Import“ oder „+ Neu“ anlegen"}.
         </div>
       )}
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {recs.map((r) => (
+        {shown.map((r) => (
           <div
             key={r.id}
             role="button"
@@ -210,6 +238,11 @@ export default function RecipesClient() {
             <div className="mt-2 flex flex-wrap gap-1">
               {r.slots.map((s) => (
                 <span key={s} className="rounded bg-accent/15 px-1.5 py-0.5 text-[11px] text-accent">{SLOT_LABEL[s] || s}</span>
+              ))}
+              {r.exclude_profiles?.map((pid) => (
+                <span key={`x${pid}`} title="Für dieses Profil ausgeschlossen" className="rounded bg-danger/15 px-1.5 py-0.5 text-[11px] text-danger">
+                  🚫 {profileName(pid)}
+                </span>
               ))}
               {r.tags.map((t) => {
                 const id = tagIdByName(t);
@@ -239,6 +272,7 @@ export default function RecipesClient() {
           key={sel.id}
           rec={sel}
           tags={tags}
+          profiles={profiles}
           onClose={() => setSel(null)}
           onFav={() => toggleFav(sel)}
           onDelete={() => remove(sel.id)}
@@ -310,10 +344,11 @@ function TagEditor({ value, onChange, all }: { value: string[]; onChange: (v: st
 }
 
 function Detail({
-  rec, tags, onClose, onFav, onDelete, onSaved,
+  rec, tags, profiles, onClose, onFav, onDelete, onSaved,
 }: {
   rec: Rec;
   tags: Tag[];
+  profiles: Profile[];
   onClose: () => void;
   onFav: () => void;
   onDelete: () => void;
@@ -328,6 +363,7 @@ function Detail({
   const [tagSel, setTagSel] = useState<string[]>([]);
   const [slotSel, setSlotSel] = useState<string[]>(["B", "M", "A", "S"]);
   const [sizeSel, setSizeSel] = useState<number[]>([]);
+  const [exclSel, setExclSel] = useState<number[]>([]);
   const [ingList, setIngList] = useState<Ing[]>([]);
   const [msg, setMsg] = useState("");
   const firstLoad = useRef(true);
@@ -346,6 +382,7 @@ function Detail({
         setTagSel(x.tags || []);
         setSlotSel(x.slots?.length ? x.slots : ["B", "M", "A", "S"]);
         setSizeSel(x.servings_allowed ?? []);
+        setExclSel(x.exclude_profiles ?? []);
         // Neues, leeres Rezept beim ersten Öffnen direkt bearbeiten
         if (firstLoad.current && x.kcal == null && x.ingredients.length === 0) setEdit(true);
         firstLoad.current = false;
@@ -385,6 +422,7 @@ function Detail({
         tags: tagSel,
         slots: slotSel,
         servings_allowed: sizeSel,
+        exclude_profiles: exclSel,
       }),
     });
     if (r.ok) {
@@ -395,6 +433,51 @@ function Detail({
       setTimeout(() => setMsg(""), 2000);
     } else setMsg((await r.json()).error || "Fehler");
   }
+
+  // Ausschluss direkt in der Ansicht umschalten (ohne „Bearbeiten“)
+  async function toggleExclude(pid: number) {
+    const next = exclSel.includes(pid) ? exclSel.filter((x) => x !== pid) : [...exclSel, pid].sort((a, b) => a - b);
+    setExclSel(next);
+    const r = await fetch(`/api/recipes/${rec.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ exclude_profiles: next }),
+    });
+    if (r.ok) {
+      setD((x) => (x ? { ...x, exclude_profiles: next } : x));
+      onSaved();
+    } else {
+      setExclSel(exclSel);
+      setMsg("Fehler beim Speichern");
+    }
+  }
+
+  const exclEditor = profiles.length > 0 && (
+    <div>
+      <h3 className="mb-1 text-sm font-semibold uppercase tracking-wide text-muted">Ausschließen für</h3>
+      <div className="flex flex-wrap gap-1.5">
+        {profiles.map((p) => {
+          const on = exclSel.includes(p.id);
+          return (
+            <button
+              key={p.id}
+              onClick={() => toggleExclude(p.id)}
+              aria-pressed={on}
+              className={`rounded-lg px-2.5 py-1 text-sm ${on ? "bg-danger font-semibold text-background" : "bg-card2 text-muted hover:text-foreground"}`}
+            >
+              {on ? "🚫 " : ""}
+              {p.name}
+            </button>
+          );
+        })}
+      </div>
+      <p className="mt-1 text-xs text-muted">
+        {exclSel.length
+          ? `Wird ${exclSel.map((id) => profiles.find((p) => p.id === id)?.name ?? id).join(" und ")} nie eingeplant — auch nicht als gemeinsames Mittag-/Abendessen.`
+          : "Antippen, wenn eine Person dieses Rezept nicht essen soll. Der Plan-Generator und die Austausch-Vorschläge halten sich daran."}
+      </p>
+    </div>
+  );
 
   if (!d)
     return (
@@ -442,6 +525,7 @@ function Detail({
                 <span key={t} className="rounded bg-card2 px-2 py-0.5 text-xs text-muted">#{t}</span>
               ))}
             </div>
+            {exclEditor}
             {!!d.servings_allowed?.length && (
               <div className="flex flex-wrap items-center gap-1">
                 <span className="text-xs uppercase tracking-wide text-muted">Portionen:</span>
@@ -535,6 +619,7 @@ function Detail({
               </div>
               <p className="mt-1 text-xs text-muted">Nichts ausgewählt = Rezept darf in jedem Slot stehen.</p>
             </div>
+            {exclEditor}
             <div>
               <h3 className="mb-1 text-sm font-semibold uppercase tracking-wide text-muted">Erlaubte Portionen</h3>
               <div className="flex flex-wrap gap-1.5">

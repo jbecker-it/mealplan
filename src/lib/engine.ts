@@ -6,6 +6,8 @@ import { clampServings, sizesFor } from "./servings";
 // Jedes Template wird einzeln generiert (nur das aktive); Rezepte des
 // anderen Templates werden leicht bestraft (Abwechslung zwischen A und B).
 // Profil-Tags: „ausschließen“ hart, „nur einschließen“ wenn möglich.
+// Rezept-Ausschluss pro Profil (recipe.exclude_profiles): immer hart — auch
+// bei gemeinsamen Slots darf der Partner das Rezept dann nicht bekommen.
 //
 // Constraint-Hierarchie (Vorgabe Johannes, 2026-11-17):
 //  1. Protein: möglichst mindestens voll — Defizit hart bestraft,
@@ -37,6 +39,7 @@ export interface RecipeOpt {
   Sa?: number | null; // Salz g/Portion (best-effort-Makro)
   tags?: string[]; // Rezept-Tags (für Profil-Filter)
   sizes?: number[]; // erlaubte Portionen (leer/fehlt = globale Vorgabe)
+  excl?: number[]; // Profil-IDs, für die das Rezept ausgeschlossen ist (hart)
 }
 
 export interface Person {
@@ -201,8 +204,14 @@ export function tagAllowed(tags: string[] | undefined, inc: string[], exc: strin
   return true;
 }
 
+/** Rezept für dieses Profil ausdrücklich ausgeschlossen? */
+export function excludedFor(excl: number[] | undefined, profileId: number): boolean {
+  return !!excl?.includes(profileId);
+}
+
 function allowed(rec: RecipeOpt, slot: Slot, per: Person, strictInc = true): boolean {
   if (!rec.slots.includes(slot)) return false;
+  if (excludedFor(rec.excl, per.id)) return false;
   return tagAllowed(rec.tags, per.inc, per.exc, strictInc);
 }
 
@@ -232,8 +241,19 @@ function candidates(
   limit = 18
 ): RecipeOpt[] {
   let out = recs.filter((r) => allowedShared(r, slot, per, recs) && !(avoid?.has(r.id)));
-  // Partner-Filter lässt nichts übrig → wenigstens eigene Filter einhalten
-  if (!out.length) out = recs.filter((r) => allowedFor(r, slot, per, recs) && !(avoid?.has(r.id)));
+  // Partner-Filter lässt nichts übrig → wenigstens eigene Filter einhalten.
+  // Ein Rezept-Ausschluss des Partners bleibt dabei hart (gemeinsamer Slot
+  // → der Partner würde das Rezept sonst mitbekommen).
+  if (!out.length) {
+    const partner =
+      PERSONS.length === 2 && (slot === "M" || slot === "A") ? PERSONS.find((p) => p !== per) : undefined;
+    out = recs.filter(
+      (r) =>
+        allowedFor(r, slot, per, recs) &&
+        !(partner && excludedFor(r.excl, partner.id)) &&
+        !(avoid?.has(r.id))
+    );
+  }
   // Portions-bewusste Sortierung: Rang nach der besten erreichbaren Nähe zum
   // Slot-Ziel (über alle Portionen). Sonst fallen z. B. Pancakes (450 kcal Basis,
   // mit 1,5 Portion exakt 675 ≈ Ziel 670) aus dem Kandidaten-Pool.
