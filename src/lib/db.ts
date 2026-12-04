@@ -197,6 +197,10 @@ function createDb(): DbInstance {
   addCol("ALTER TABLE settings ADD COLUMN created_at INTEGER");
   // Migration: erlaubte Portionen pro Rezept (NULL = globale Vorgabe 0,5/1/1,5)
   addCol("ALTER TABLE recipe ADD COLUMN servings_allowed TEXT");
+  // Migration: Rezept für einzelne Profile ausschließen (kommagetrennte
+  // Profil-IDs; NULL/leer = für alle erlaubt). Der Plan-Generator und die
+  // Austausch-Vorschläge setzen das Rezept nie bei diesen Profilen ein.
+  addCol("ALTER TABLE recipe ADD COLUMN exclude_profiles TEXT");
   try {
     d.prepare("UPDATE settings SET created_at = ? WHERE created_at IS NULL").run(Date.now());
   } catch {

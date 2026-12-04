@@ -52,6 +52,12 @@ cd mealplan && git pull && bash install.sh
   Stand im **Verlauf** gesichert und ist als A oder B wiederherstellbar
 - **Kochmodus**: Rezept auf beliebig viele Portionen hochrechnen
   (Mengen im Rezept = 1 Portion), Zutaten/Schritte abhaken
+- **Rezept für eine Person ausschließen**: Im Rezept unter „Ausschließen für“
+  das Profil antippen (z. B. „Partnerin“) — das Rezept wird dieser Person nie
+  eingeplant, auch nicht als gemeinsames Mittag-/Abendessen, und taucht in
+  ihren Austausch-Vorschlägen nicht auf. Rezeptliste: 🚫-Markierung und
+  Filter „Für …“. Steht ein ausgeschlossenes Rezept noch im Plan, zeigt der
+  Wochenplan „⚠ ausgeschlossen“
 - **Tags**: direkt im Rezept vergeben, in der Rezeptliste filtern,
   pro Profil ein-/ausschließen
 - **Einheiten**: g, ml, EL, TL, Stück, Prise, Bund, Zehe … — EL/TL werden

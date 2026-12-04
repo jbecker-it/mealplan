@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireAuth } from "@/lib/auth";
 import { readJson, badJson } from "@/lib/body";
-import { PLAN_KEY, setMeal } from "@/lib/plan";
+import { PLAN_KEY, parseProfileIds, setMeal } from "@/lib/plan";
 import { clampServings, parseSizes, sizesFor } from "@/lib/servings";
 
 // Mahlzeit austauschen / Portion ändern: neues Rezept + Portion für einen
@@ -32,10 +32,17 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Ungültige Portion" }, { status: 400 });
   const tpl = template === "A" || template === "B" ? template : "A";
   const rec = db
-    .prepare("SELECT id, title, servings_allowed FROM recipe WHERE id = ? AND archived = 0")
-    .get(recipeId) as { id: number; title: string; servings_allowed: string | null } | undefined;
+    .prepare("SELECT id, title, servings_allowed, exclude_profiles FROM recipe WHERE id = ? AND archived = 0")
+    .get(recipeId) as
+    | { id: number; title: string; servings_allowed: string | null; exclude_profiles: string | null }
+    | undefined;
   if (!rec)
     return NextResponse.json({ error: "Rezept nicht gefunden" }, { status: 404 });
+  if (parseProfileIds(rec.exclude_profiles).includes(Number(profileId)))
+    return NextResponse.json(
+      { error: `„${rec.title}“ ist für dieses Profil ausgeschlossen.` },
+      { status: 400 }
+    );
 
   const sizes = sizesFor(parseSizes(rec.servings_allowed));
   db.transaction(() => {

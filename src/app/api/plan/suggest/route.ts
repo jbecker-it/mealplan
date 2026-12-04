@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db, getActiveTemplate } from "@/lib/db";
 import { requireAuth } from "@/lib/auth";
-import { personObjective, MacroTotals, tagAllowed } from "@/lib/engine";
-import { PLAN_KEY } from "@/lib/plan";
+import { personObjective, MacroTotals, tagAllowed, excludedFor } from "@/lib/engine";
+import { PLAN_KEY, parseProfileIds } from "@/lib/plan";
 import { profileTagNames } from "@/lib/ingredients";
 import { clampServings, parseSizes, sizesFor } from "@/lib/servings";
 
@@ -84,7 +84,7 @@ export async function GET(req: NextRequest) {
   // Kandidaten-Rezepte: Slot erlaubt + Tag-Filter des Profils.
   const recs = db
     .prepare(
-      `SELECT r.id, r.title, r.slots, r.kcal, r.protein_g, r.carbs_g, r.fat_g, r.sugar_g, r.salt_g, r.servings_allowed,
+      `SELECT r.id, r.title, r.slots, r.kcal, r.protein_g, r.carbs_g, r.fat_g, r.sugar_g, r.salt_g, r.servings_allowed, r.exclude_profiles,
               (SELECT group_concat(t.name, '|') FROM recipe_tag rt
                JOIN tag t ON t.id = rt.tag_id WHERE rt.recipe_id = r.id) AS tags
        FROM recipe r WHERE r.archived = 0 AND r.kcal IS NOT NULL`
@@ -98,7 +98,14 @@ export async function GET(req: NextRequest) {
     inc: profileTagNames(p.tag_include),
     exc: profileTagNames(p.tag_exclude),
   }));
-  const inSlot = recs.filter((r) => allowedSlots(String(r.slots || "")).includes(slot));
+  // Rezept-Ausschluss pro Profil ist hart (eigenes Profil; bei gemeinsamen
+  // Slots auch der Partner, der das Rezept ja mitbekäme).
+  const pids = [profileId, ...(shared && other ? [Number(other.id)] : [])];
+  const inSlot = recs.filter(
+    (r) =>
+      allowedSlots(String(r.slots || "")).includes(slot) &&
+      !pids.some((pid) => excludedFor(parseProfileIds(r.exclude_profiles), pid))
+  );
   let cands = inSlot.filter((r) => filters.every((f) => tagAllowed(recTags(r), f.inc, f.exc, true)));
   if (!cands.length) cands = inSlot.filter((r) => filters.every((f) => tagAllowed(recTags(r), f.inc, f.exc, false)));
 
