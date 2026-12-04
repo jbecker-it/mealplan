@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import IngredientPicker, { IngOption } from "./IngredientPicker";
 
 interface Ing {
   raw: string;
@@ -12,6 +13,12 @@ interface Ing {
   suggestion?: { id: number; name: string };
   acceptSuggestion?: boolean;
   newName?: string;
+  /** Manuell aus der Liste gewählte bestehende Entität */
+  assigned?: { id: number; name: string };
+  /** Importierten Namen als Alias der gewählten Entität merken */
+  saveAlias?: boolean;
+  /** Auswahlliste für bereits erkannte Zutat aufgeklappt („ändern“) */
+  picking?: boolean;
 }
 interface PreviewRec {
   title: string;
@@ -30,7 +37,10 @@ const MATCH_LABEL: Record<string, [string, string]> = {
   alias: ["Alias → bestehend", "border-accent/40 bg-accent/10"],
   fuzzy: ["Vorschlag prüfen", "border-warn/40 bg-warn/10"],
   new: ["Neue Entität", "border-danger/40 bg-danger/10"],
+  assigned: ["Manuell zugeordnet", "border-accent/40 bg-accent/10"],
 };
+
+const norm = (s: string) => s.trim().toLocaleLowerCase("de-DE");
 
 const SAMPLE = `# Protein-Overnight-Oats
 Makros: 520 kcal | 38 g Protein | 52 g KH | 12 g Fett
@@ -62,6 +72,23 @@ export default function ImportClient() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
+  const [ingOptions, setIngOptions] = useState<IngOption[]>([]);
+
+  // Alle Zutat-Entitäten für die Auswahlliste laden (neu nach jedem Auswerten,
+  // damit zuvor angelegte Zutaten auftauchen)
+  useEffect(() => {
+    if (!preview) return;
+    let cancelled = false;
+    fetch("/api/ingredients")
+      .then((r) => (r.ok ? r.json() : []))
+      .then((d: IngOption[]) => {
+        if (!cancelled && Array.isArray(d)) setIngOptions(d);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [preview != null]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function parse() {
     setBusy(true);
@@ -102,6 +129,35 @@ export default function ImportClient() {
     );
   }
 
+  // Manuelle Zuordnung: gilt für diese Zeile und alle noch offenen Zeilen
+  // (neu/Vorschlag) mit demselben Namen in den übrigen Rezepten
+  function assign(recIdx: number, ingIdx: number, o: IngOption) {
+    setPreview((p) => {
+      if (!p) return p;
+      const name = norm(p[recIdx].ingredients[ingIdx].name);
+      const patch = (ing: Ing): Ing => ({
+        ...ing,
+        assigned: { id: o.id, name: o.name },
+        saveAlias: norm(o.name) !== norm(ing.name),
+        acceptSuggestion: false,
+        newName: "",
+        picking: false,
+      });
+      return p.map((rec, ri) => ({
+        ...rec,
+        ingredients: rec.ingredients.map((ing, ii) =>
+          ri === recIdx && ii === ingIdx
+            ? patch(ing)
+            : !ing.assigned &&
+                (ing.match === "new" || (ing.match === "fuzzy" && !ing.acceptSuggestion && !ing.newName?.trim())) &&
+                norm(ing.name) === name
+              ? patch(ing)
+              : ing
+        ),
+      }));
+    });
+  }
+
   async function save() {
     if (!preview) return;
     setBusy(true);
@@ -109,25 +165,36 @@ export default function ImportClient() {
     setMsg("");
     // Fuzzy ohne Entscheidung → Blocker: nur bestehende/alias/akzeptierte/neue speichern
     const unresolved = preview.filter((r) =>
-      r.ingredients.some((i) => i.match === "fuzzy" && !i.acceptSuggestion)
+      r.ingredients.some((i) => i.match === "fuzzy" && !i.acceptSuggestion && !i.assigned && !i.newName?.trim())
     );
     if (unresolved.length) {
-      setErr(`${unresolved.length} Rezept(e) mit ungeklärten Vorschlägen — „Übernehmen“ anklicken oder Name eingeben.`);
+      setErr(`${unresolved.length} Rezept(e) mit ungeklärten Vorschlägen — Vorschlag übernehmen, Zutat aus der Liste wählen oder neuen Namen eingeben.`);
       setBusy(false);
       return;
     }
     const resolutions = preview.map((rec) => ({
       title: rec.title,
-      ingredients: rec.ingredients.map((i) => ({
-        name: i.name,
-        amount: i.amount,
-        unit: i.unit,
-        match: i.match === "fuzzy" ? (i.acceptSuggestion ? "fuzzy" : "new") : i.match,
-        matchedId: i.matchedId,
-        suggestion: i.suggestion,
-        acceptSuggestion: i.acceptSuggestion,
-        newName: i.newName,
-      })),
+      ingredients: rec.ingredients.map((i) =>
+        i.assigned
+          ? {
+              name: i.name,
+              amount: i.amount,
+              unit: i.unit,
+              match: "existing",
+              matchedId: i.assigned.id,
+              saveAlias: !!i.saveAlias,
+            }
+          : {
+              name: i.name,
+              amount: i.amount,
+              unit: i.unit,
+              match: i.match === "fuzzy" ? (i.acceptSuggestion ? "fuzzy" : "new") : i.match,
+              matchedId: i.match === "fuzzy" ? undefined : i.matchedId,
+              suggestion: i.suggestion,
+              acceptSuggestion: i.acceptSuggestion,
+              newName: i.newName,
+            }
+      ),
     }));
     const r = await fetch("/api/import/save", {
       method: "POST",
@@ -136,7 +203,11 @@ export default function ImportClient() {
     });
     const d = await r.json();
     if (r.ok) {
-      setMsg(`${d.saved.length} Rezepte gespeichert${d.created.length ? `, ${d.created.length} neue Zutat-Entitäten angelegt` : ""}`);
+      setMsg(
+        `${d.saved.length} Rezepte gespeichert` +
+          (d.created.length ? `, ${d.created.length} neue Zutat-Entitäten angelegt` : "") +
+          (d.aliases?.length ? `, ${d.aliases.length} Alias(e) gemerkt` : "")
+      );
       setPreview(null);
       setText("");
     } else setErr(d.error || "Fehler");
@@ -171,6 +242,21 @@ export default function ImportClient() {
         <div className="mt-5">
           <div className="mb-3 flex items-center gap-3">
             <h2 className="font-semibold">{preview.length} Rezept(e) erkannt</h2>
+            {(() => {
+              const open = preview.reduce(
+                (n, r) =>
+                  n +
+                  r.ingredients.filter(
+                    (i) => !i.assigned && (i.match === "new" || (i.match === "fuzzy" && !i.acceptSuggestion && !i.newName?.trim()))
+                  ).length,
+                0
+              );
+              return open ? (
+                <span className="text-xs text-muted">
+                  {open} Zutat(en) ohne Zuordnung — aus der Liste wählen oder als neu anlegen
+                </span>
+              ) : null;
+            })()}
             <span className="flex-1" />
             <button onClick={save} disabled={busy} className="rounded-lg bg-accent px-4 py-2 font-semibold text-background hover:opacity-90 disabled:opacity-40">
               {busy ? "Speichere…" : "Speichern"}
@@ -213,7 +299,10 @@ export default function ImportClient() {
                 </div>
                 <div className="divide-y divide-line">
                   {rec.ingredients.map((ing, ii) => {
-                    const [label, cls] = MATCH_LABEL[ing.match];
+                    const [label, cls] = MATCH_LABEL[ing.assigned ? "assigned" : ing.match];
+                    const canAlias = !!ing.assigned && norm(ing.assigned.name) !== norm(ing.name);
+                    const showPicker =
+                      !ing.assigned && (ing.match === "new" || ing.match === "fuzzy" || ing.picking);
                     return (
                       <div key={ii} className={`flex flex-wrap items-center gap-2 px-4 py-2 ${cls}`}>
                         <span className="w-24 text-xs text-muted">{label}</span>
@@ -221,16 +310,56 @@ export default function ImportClient() {
                           {ing.amount != null && (
                             <b className="mr-1">{ing.amount} {ing.unit}</b>
                           )}
-                          {ing.match === "fuzzy" && ing.suggestion ? (
-                            <span className="text-warn">{ing.suggestion.name}</span>
+                          {ing.assigned ? (
+                            <>
+                              <span className="text-muted line-through decoration-muted/50">{ing.name}</span>
+                              <span className="mx-1 text-muted">→</span>
+                              <span className="font-medium text-accent">{ing.assigned.name}</span>
+                            </>
+                          ) : ing.match === "fuzzy" && ing.suggestion ? (
+                            <span className="inline-flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                              <span title={ing.raw}>
+                                <span className="mr-1 text-[10px] uppercase tracking-wide text-muted">Rezept</span>
+                                <span className="font-medium">{ing.name}</span>
+                              </span>
+                              <span>
+                                <span className="mr-1 text-[10px] uppercase tracking-wide text-muted">Vorschlag</span>
+                                <span className="text-warn">{ing.suggestion.name}</span>
+                              </span>
+                            </span>
                           ) : (
                             ing.name
                           )}
                         </span>
-                        {ing.match === "fuzzy" && ing.suggestion && (
+                        {ing.assigned && (
+                          <>
+                            {canAlias && (
+                              <label
+                                className="flex items-center gap-1 text-xs text-muted"
+                                title={`„${ing.name}“ künftig automatisch als „${ing.assigned.name}“ erkennen`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={!!ing.saveAlias}
+                                  onChange={(e) => setIng(ri, ii, { saveAlias: e.target.checked })}
+                                  className="accent-[var(--accent)]"
+                                />
+                                als Alias merken
+                              </label>
+                            )}
+                            <button
+                              onClick={() => setIng(ri, ii, { assigned: undefined, saveAlias: undefined, picking: false })}
+                              title="Zuordnung aufheben"
+                              className="rounded bg-card2 px-2 py-1 text-xs text-muted hover:text-foreground"
+                            >
+                              ✕
+                            </button>
+                          </>
+                        )}
+                        {!ing.assigned && ing.match === "fuzzy" && ing.suggestion && (
                           <>
                             <button
-                              onClick={() => setIng(ri, ii, { acceptSuggestion: true })}
+                              onClick={() => setIng(ri, ii, { acceptSuggestion: true, newName: "" })}
                               className={`rounded px-2 py-1 text-xs ${ing.acceptSuggestion ? "bg-accent font-semibold text-background" : "bg-card2 hover:text-foreground"}`}
                             >
                               ✓ {ing.suggestion.name}
@@ -243,8 +372,33 @@ export default function ImportClient() {
                             />
                           </>
                         )}
-                        {ing.match === "new" && (
-                          <span className="text-xs text-muted">→ neue Entität „{ing.name}“</span>
+                        {!ing.assigned && ing.match === "new" && (
+                          <span className="text-xs text-muted">→ neue Entität „{ing.name}“ — oder:</span>
+                        )}
+                        {!ing.assigned && (ing.match === "existing" || ing.match === "alias") && !ing.picking && (
+                          <button
+                            onClick={() => setIng(ri, ii, { picking: true })}
+                            title="Andere Zutat-Entität zuordnen"
+                            className="rounded px-2 py-1 text-xs text-muted hover:text-foreground"
+                          >
+                            ändern
+                          </button>
+                        )}
+                        {showPicker && (
+                          <IngredientPicker
+                            options={ingOptions}
+                            hint={ing.name}
+                            autoFocus={ing.picking}
+                            onPick={(o) => assign(ri, ii, o)}
+                          />
+                        )}
+                        {!ing.assigned && ing.picking && (
+                          <button
+                            onClick={() => setIng(ri, ii, { picking: false })}
+                            className="rounded px-2 py-1 text-xs text-muted hover:text-foreground"
+                          >
+                            abbrechen
+                          </button>
                         )}
                       </div>
                     );
