@@ -7,17 +7,18 @@ import {
   reweAvailable,
   setActiveMarket,
   activeMarket,
+  knownMarkets,
   type ReweMarket,
 } from "@/lib/rewe";
 
 // GET  ?q=     → Märkte suchen (z. B. "Dortmund")
+// GET  (ohne q) → früher gewählte Märkte (Schnellauswahl) + aktiver Markt
 // POST {…}     → aktiven Markt festlegen
 export async function GET(req: NextRequest) {
   const denied = await requireAuth();
   if (denied) return denied;
   const q = req.nextUrl.searchParams.get("q")?.trim();
-  if (!q)
-    return NextResponse.json({ error: "Suchbegriff fehlt (q=…)" }, { status: 400 });
+  if (!q) return NextResponse.json({ markets: knownMarkets(), active: activeMarket() });
   if (!reweAvailable().available)
     return NextResponse.json(
       { error: "REWE-Brücke nicht verfügbar" },

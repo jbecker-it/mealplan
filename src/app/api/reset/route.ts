@@ -46,6 +46,7 @@ export async function POST(req: NextRequest) {
       DELETE FROM plan_meal;
       DELETE FROM plan_snapshot;
       DELETE FROM check_state;
+      DELETE FROM list_override;
       DELETE FROM recipe_tag;
       DELETE FROM recipe_ingredient;
       DELETE FROM step;

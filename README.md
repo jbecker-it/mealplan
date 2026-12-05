@@ -77,6 +77,24 @@ cd mealplan && git pull && bash install.sh
   hakt sie ab — so tippt man sich in ein paar Minuten durch die Liste.
   (REWE bietet keine öffentliche Schnittstelle, um den Warenkorb direkt zu
   befüllen; in den Warenkorb legt man im Shop selbst.)
+- **Verfügbarkeit prüfen**: Oben auf der Einkaufsliste den REWE-Markt wählen
+  (früher genutzte Märkte im Dropdown, „Anderen Markt suchen …“ für neue) und
+  „Verfügbarkeit prüfen“ tippen. Jede Zutat bekommt ✓ (im Markt gelistet)
+  oder ⚠ (nicht gelistet bzw. ohne Zuordnung: Suche findet nichts). Beim
+  Marktwechsel wird automatisch geprüft. Hinweis: geprüft wird das
+  **Online-Sortiment** des Markts (Abholung/Lieferung), nicht der echte
+  Regalbestand — den liefert die REWE-Schnittstelle nicht.
+- **Alternative finden**: Bei ⚠ öffnet „Alternative“ (Handy: ⇄) die Suche im
+  gewählten Markt, inkl. Packungsanzahl und Kosten für den Bedarf.
+  „Nur diesmal“ gilt nur für diese Einkaufsliste (↺ in der Zeile, „Zurück
+  zum Original“ im Dialog; „Haken zurücksetzen“ entfernt sie ebenfalls) —
+  die feste Zuordnung bleibt. „Dauerhaft“ ändert die Zuordnung der Zutat.
+- **Am Handy** zeigt die Einkaufsliste Zutat und REWE-Produkt in voller
+  Länge (zweizeilig: Text oben, Menge/Preis/Knöpfe darunter). Ein Tipp auf
+  das **Produktbild** öffnet es groß (auch im Alternativen-Dialog) —
+  Schließen per Tippen, ✕ oder Esc.
+- „Preise aktualisieren“ übernimmt nicht mehr still ein anderes Produkt, wenn
+  das zugeordnete im Markt fehlt — es wird als „nicht gelistet“ gemeldet.
 - Ein gemeinsames App-Passwort (1 Haushalt), Server-Sessions
 
 ## Rezept-Format (Text-Import)

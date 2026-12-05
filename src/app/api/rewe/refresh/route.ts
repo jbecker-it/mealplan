@@ -7,6 +7,9 @@ import {
   reweAvailable,
   activeMarket,
   upsertProduct,
+  setAvailability,
+  productKey,
+  type AvailabilityStatus,
   type ReweProduct,
 } from "@/lib/rewe";
 
@@ -52,9 +55,13 @@ export async function POST() {
       total: number;
       updated: number;
       failed: number;
-      results: Array<{ id: string; ok: boolean; product?: ReweProduct }>;
+      results: Array<{ id: string; ok: boolean; product?: ReweProduct; status?: AvailabilityStatus }>;
     };
-    for (const r of res.results) if (r.ok && r.product) upsertProduct(r.product);
+    for (const r of res.results) {
+      if (r.ok && r.product) upsertProduct(r.product);
+      // Nebenbei die Verfügbarkeit im Markt merken (Einkaufsliste zeigt sie an)
+      if (r.status) setAvailability(market.wwIdent, productKey(r.id), r.status);
+    }
     db.prepare(
       `INSERT INTO settings(key, value) VALUES('rewe_last_refresh', datetime('now'))
        ON CONFLICT(key) DO UPDATE SET value = datetime('now')`
@@ -63,6 +70,7 @@ export async function POST() {
       total: res.total,
       updated: res.updated,
       failed: res.failed,
+      unavailable: res.results.filter((r) => r.status === "unavailable").length,
     });
   } catch (e) {
     if (e instanceof ReweError)
