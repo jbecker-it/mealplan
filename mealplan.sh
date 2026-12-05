@@ -117,22 +117,15 @@ do_status() {
 }
 
 do_update() {
-  if command -v git >/dev/null 2>&1; then
-    ( cd "$DIR" && git pull --ff-only ) \
-      && ok "Aktualisiert (git pull)" \
-      || warn "git pull fehlgeschlagen — lokal gestartet"
-  else
-    warn "git nicht gefunden — nur (Re-)Start"
-  fi
-  do_stop
-  do_start
+  # Gleicher Ablauf wie „Aktualisieren“ in der Web-App (Einstellungen)
+  bash "$DIR/update.sh" 2>&1 | tee -a "$DIR/logs/update.log"
 }
 
 case "${1:-status}" in
   start)   do_start ;;
   stop)    do_stop ;;
   restart) do_stop; do_start ;;
-  update)  do_update ;;
+  update)  mkdir -p "$DIR/logs"; do_update ;;
   status)  do_status ;;
   logs)    tail -n 40 "$LOG" 2>/dev/null || echo "Noch kein Log ($LOG)" ;;
   *)
