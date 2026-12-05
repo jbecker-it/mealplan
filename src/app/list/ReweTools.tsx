@@ -268,6 +268,87 @@ export function AvailBadge({ status, checkedAt }: { status: AvailStatus; checked
   );
 }
 
+// ---------- Bild-Großansicht ----------
+
+/** Produktbild groß anzeigen, ohne die Seite zu verlassen (Tippen/Esc schließt). */
+export function ImageLightbox({
+  src,
+  title,
+  brand,
+  details = [],
+  href,
+  onClose,
+}: {
+  src: string;
+  title: string;
+  brand?: string | null;
+  details?: Array<string | null | undefined>;
+  href?: string;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    // Hintergrund nicht mitscrollen
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [onClose]);
+
+  const info = details.filter(Boolean).join(" · ");
+  return (
+    <div
+      className="fixed inset-0 z-[60] flex flex-col items-center justify-center bg-black/85 p-4"
+      onClick={(e) => {
+        // nicht bis zu einem darunterliegenden Dialog durchreichen
+        e.stopPropagation();
+        onClose();
+      }}
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+    >
+      <button
+        onClick={(e) => {
+          e.stopPropagation();
+          onClose();
+        }}
+        className="absolute right-3 top-3 rounded-full bg-black/50 px-3 py-1.5 text-lg text-white/80 hover:text-white"
+        aria-label="Schließen"
+      >
+        ✕
+      </button>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={src}
+        alt={title}
+        onClick={(e) => e.stopPropagation()}
+        className="max-h-[70vh] w-auto max-w-full rounded-xl bg-white object-contain p-3 sm:max-w-xl"
+      />
+      <div className="mt-3 max-w-xl text-center text-sm text-white" onClick={(e) => e.stopPropagation()}>
+        <div>
+          {brand ? <span className="text-white/60">{brand} · </span> : null}
+          {title}
+        </div>
+        {info && <div className="mt-0.5 text-xs text-white/60">{info}</div>}
+        {href && (
+          <a
+            href={href}
+            target="_blank"
+            rel="noreferrer"
+            className="mt-2 inline-block rounded-lg border border-white/30 px-3 py-1 text-xs text-white/80 hover:text-white"
+          >
+            Im REWE-Shop ansehen ↗
+          </a>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ---------- Alternative finden ----------
 
 export interface AltTarget {
@@ -305,6 +386,7 @@ export function AlternativeDialog({
   const [results, setResults] = useState<SearchProduct[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [zoom, setZoom] = useState<SearchProduct | null>(null);
 
   async function search(term: string) {
     if (!term.trim()) return;
@@ -471,12 +553,14 @@ export function AlternativeDialog({
             return (
               <li key={p.productId} className="flex items-center gap-3 py-2">
                 {p.imageURL ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={p.imageURL}
-                    alt=""
-                    className="h-10 w-10 shrink-0 rounded-md border border-line bg-white object-contain"
-                  />
+                  <button
+                    onClick={() => setZoom(p)}
+                    title="Bild groß anzeigen"
+                    className="h-10 w-10 shrink-0 overflow-hidden rounded-md border border-line bg-white hover:border-accent"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={p.imageURL} alt="" className="h-full w-full object-contain" />
+                  </button>
                 ) : (
                   <span className="h-10 w-10 shrink-0 rounded-md border border-dashed border-line" />
                 )}
@@ -522,6 +606,15 @@ export function AlternativeDialog({
           })}
         </ul>
       </div>
+      {zoom?.imageURL && (
+        <ImageLightbox
+          src={zoom.imageURL}
+          title={zoom.title}
+          brand={zoom.brand}
+          details={[zoom.grammage, zoom.priceCents != null ? euro(zoom.priceCents) : null]}
+          onClose={() => setZoom(null)}
+        />
+      )}
     </div>
   );
 }

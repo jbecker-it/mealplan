@@ -7,6 +7,7 @@ import {
   MarketBar,
   AlternativeDialog,
   AvailBadge,
+  ImageLightbox,
   isUnavailable,
   type AltTarget,
   type AvailStatus,
@@ -67,6 +68,7 @@ const packHint = (it: Item) => (it.rewe?.packs != null ? `${it.rewe.packs}×` : 
 export default function ListClient() {
   const [data, setData] = useState<ListData | null>(null);
   const [alt, setAlt] = useState<AltTarget | null>(null);
+  const [zoom, setZoom] = useState<Item | null>(null);
 
   const load = useCallback(() => {
     fetch("/api/list").then((r) => r.json()).then(setData).catch(() => {});
@@ -202,112 +204,133 @@ export default function ListClient() {
           </div>
           <ul className="divide-y divide-line">
             {g.items.map((it) => (
-              <li key={it.ingredient_id} className="flex items-center gap-2 px-3 py-2 sm:gap-3 sm:px-4">
+              <li key={it.ingredient_id} className="flex items-start gap-2 px-3 py-2 sm:items-center sm:gap-3 sm:px-4">
                 <input
                   type="checkbox"
                   checked={it.checked}
                   onChange={() => toggle(it)}
-                  className="h-5 w-5 shrink-0 accent-[var(--accent)]"
+                  className="mt-2 h-5 w-5 shrink-0 accent-[var(--accent)] sm:mt-0"
                 />
                 {it.rewe?.image ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={it.rewe.image}
-                    alt={it.rewe.title}
-                    className="h-9 w-9 rounded-md border border-line object-contain"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).style.display = "none";
-                    }}
-                  />
+                  <button
+                    onClick={() => setZoom(it)}
+                    title="Bild groß anzeigen"
+                    className="h-9 w-9 shrink-0 overflow-hidden rounded-md border border-line bg-white transition hover:border-accent"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={it.rewe.image}
+                      alt={it.rewe.title}
+                      className="h-full w-full object-contain"
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).style.display = "none";
+                      }}
+                    />
+                  </button>
                 ) : (
                   <span className="h-9 w-9 shrink-0 rounded-md border border-dashed border-line" />
                 )}
-                <span className={`min-w-0 flex-1 text-sm ${it.checked ? "text-muted line-through" : ""}`}>
-                  <span className="block truncate">
-                    {it.availability && <AvailBadge status={it.availability.status} checkedAt={it.availability.checkedAt} />}
-                    {it.name}
+                {/* Handy: zwei Zeilen (voller Text oben, Menge/Preis/Knöpfe darunter),
+                    ab sm: alles in einer Zeile wie bisher */}
+                <div className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-3">
+                  <span className={`block min-w-0 text-sm sm:flex-1 ${it.checked ? "text-muted line-through" : ""}`}>
+                    <span className="block break-words sm:truncate">
+                      {it.availability && <AvailBadge status={it.availability.status} checkedAt={it.availability.checkedAt} />}
+                      {it.name}
+                    </span>
+                    {it.rewe && (
+                      <a
+                        href={it.rewe.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        title={it.override ? `Einmalige Alternative statt: ${it.override.originalTitle ?? "–"}` : undefined}
+                        className={`block break-words text-xs hover:text-accent sm:truncate ${
+                          isUnavailable(it.availability?.status) ? "text-warn/80" : "text-muted/70"
+                        }`}
+                      >
+                        {it.override && <span className="text-accent">↺ einmalig: </span>}
+                        {it.rewe.brand ? `${it.rewe.brand} · ` : ""}
+                        {it.rewe.title}
+                        {it.rewe.vegan && " 🌱"}
+                      </a>
+                    )}
                   </span>
-                  {it.rewe && (
-                    <a
-                      href={it.rewe.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      title={it.override ? `Einmalige Alternative statt: ${it.override.originalTitle ?? "–"}` : undefined}
-                      className={`block truncate text-xs hover:text-accent ${
-                        isUnavailable(it.availability?.status) ? "text-warn/80" : "text-muted/70"
-                      }`}
-                    >
-                      {it.override && <span className="text-accent">↺ einmalig: </span>}
-                      {it.rewe.brand ? `${it.rewe.brand} · ` : ""}
-                      {it.rewe.title}
-                      {it.rewe.vegan && " 🌱"}
-                    </a>
-                  )}
-                </span>
-                <span className="shrink-0 text-right text-sm text-muted">
-                  {it.amounts
-                    .map((a) => fmtQty(a.qty != null && isCountable(a.unit) ? Math.ceil(a.qty - 1e-9) : a.qty, a.unit))
-                    .join(" + ")}
-                </span>
-                {it.rewe?.priceCents != null && (
-                  <span className="shrink-0 text-right text-sm font-medium tabular-nums">
-                    {it.rewe.packs != null && (
-                      // Handy: Packungsanzahl steht schon am 🛒-Knopf
-                      <span className="hidden text-xs text-muted sm:inline">
-                        {it.rewe.packs}× {euro(it.rewe.priceCents)}
+                  <div className="mt-1.5 flex items-center gap-2 sm:mt-0 sm:gap-3">
+                    <span className="shrink-0 text-sm text-muted sm:text-right">
+                      {it.amounts
+                        .map((a) => fmtQty(a.qty != null && isCountable(a.unit) ? Math.ceil(a.qty - 1e-9) : a.qty, a.unit))
+                        .join(" + ")}
+                    </span>
+                    {it.rewe?.priceCents != null && (
+                      <span className="shrink-0 text-right text-sm font-medium tabular-nums">
+                        {it.rewe.packs != null && (
+                          // Handy: Packungsanzahl steht schon am 🛒-Knopf
+                          <span className="hidden text-xs text-muted sm:inline">
+                            {it.rewe.packs}× {euro(it.rewe.priceCents)}
+                          </span>
+                        )}
+                        {it.rewe.costCents != null && (
+                          <span className="sm:ml-1">{euro(it.rewe.costCents)}</span>
+                        )}
                       </span>
                     )}
-                    {it.rewe.costCents != null && (
-                      <span className="ml-1">{euro(it.rewe.costCents)}</span>
+                    <span className="flex-1 sm:hidden" />
+                    <span className="hidden max-w-40 truncate text-xs text-muted/60 lg:inline" title={it.used_in}>
+                      {it.used_in}
+                    </span>
+                    {(isUnavailable(it.availability?.status) || it.override) && (
+                      <button
+                        onClick={() => openAlt(it)}
+                        title={it.override ? "Einmalige Alternative ändern oder zurücknehmen" : "Alternative im Markt finden"}
+                        className={`shrink-0 rounded-lg border px-2 py-1 text-xs font-medium transition ${
+                          it.override
+                            ? "border-line text-muted hover:text-foreground"
+                            : "border-warn/60 text-warn hover:bg-warn/10"
+                        }`}
+                      >
+                        {it.override ? "↺" : "Alternative"}
+                      </button>
                     )}
-                  </span>
-                )}
-                <span className="hidden max-w-40 truncate text-xs text-muted/60 lg:inline" title={it.used_in}>
-                  {it.used_in}
-                </span>
-                {(isUnavailable(it.availability?.status) || it.override) && (
-                  <button
-                    onClick={() => openAlt(it)}
-                    title={it.override ? "Einmalige Alternative ändern oder zurücknehmen" : "Alternative im Markt finden"}
-                    className={`shrink-0 rounded-lg border px-2 py-1 text-xs font-medium transition ${
-                      it.override
-                        ? "border-line text-muted hover:text-foreground"
-                        : "border-warn/60 text-warn hover:bg-warn/10"
-                    }`}
-                  >
-                    {it.override ? (
-                      "↺"
-                    ) : (
-                      <>
-                        <span className="sm:hidden" aria-label="Alternative">⇄</span>
-                        <span className="hidden sm:inline">Alternative</span>
-                      </>
-                    )}
-                  </button>
-                )}
-                <a
-                  href={it.shop_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  onClick={() => openedInRewe(it)}
-                  title={
-                    it.rewe
-                      ? `Im REWE-Shop öffnen${packHint(it) ? ` (${packHint(it)} in den Warenkorb)` : ""} und abhaken`
-                      : "Im REWE-Shop nach dieser Zutat suchen und abhaken"
-                  }
-                  className={`shrink-0 rounded-lg border px-2 py-1 text-xs font-medium tabular-nums transition ${
-                    it.checked
-                      ? "border-line text-muted/60 hover:text-foreground"
-                      : "border-accent/50 text-accent hover:bg-accent/10"
-                  }`}
-                >
-                  🛒{packHint(it) && ` ${packHint(it)}`}
-                </a>
+                    <a
+                      href={it.shop_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={() => openedInRewe(it)}
+                      title={
+                        it.rewe
+                          ? `Im REWE-Shop öffnen${packHint(it) ? ` (${packHint(it)} in den Warenkorb)` : ""} und abhaken`
+                          : "Im REWE-Shop nach dieser Zutat suchen und abhaken"
+                      }
+                      className={`shrink-0 rounded-lg border px-2 py-1 text-xs font-medium tabular-nums transition ${
+                        it.checked
+                          ? "border-line text-muted/60 hover:text-foreground"
+                          : "border-accent/50 text-accent hover:bg-accent/10"
+                      }`}
+                    >
+                      🛒{packHint(it) && ` ${packHint(it)}`}
+                    </a>
+                  </div>
+                </div>
               </li>
             ))}
           </ul>
         </div>
       ))}
+
+      {zoom?.rewe?.image && (
+        <ImageLightbox
+          src={zoom.rewe.image}
+          title={zoom.rewe.title}
+          brand={zoom.rewe.brand}
+          details={[
+            zoom.rewe.grammage,
+            zoom.rewe.priceCents != null ? euro(zoom.rewe.priceCents) : null,
+            zoom.override ? `einmalig statt ${zoom.override.originalTitle ?? "–"}` : null,
+          ]}
+          href={zoom.rewe.url}
+          onClose={() => setZoom(null)}
+        />
+      )}
 
       {alt && (
         <AlternativeDialog

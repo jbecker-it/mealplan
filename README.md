@@ -89,6 +89,10 @@ cd mealplan && git pull && bash install.sh
   „Nur diesmal“ gilt nur für diese Einkaufsliste (↺ in der Zeile, „Zurück
   zum Original“ im Dialog; „Haken zurücksetzen“ entfernt sie ebenfalls) —
   die feste Zuordnung bleibt. „Dauerhaft“ ändert die Zuordnung der Zutat.
+- **Am Handy** zeigt die Einkaufsliste Zutat und REWE-Produkt in voller
+  Länge (zweizeilig: Text oben, Menge/Preis/Knöpfe darunter). Ein Tipp auf
+  das **Produktbild** öffnet es groß (auch im Alternativen-Dialog) —
+  Schließen per Tippen, ✕ oder Esc.
 - „Preise aktualisieren“ übernimmt nicht mehr still ein anderes Produkt, wenn
   das zugeordnete im Markt fehlt — es wird als „nicht gelistet“ gemeldet.
 - Ein gemeinsames App-Passwort (1 Haushalt), Server-Sessions
