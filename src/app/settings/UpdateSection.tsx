@@ -284,7 +284,12 @@ export default function UpdateSection() {
             </button>
           )}
           {showLog && info?.log && (
-            <pre className="mt-2 max-h-60 overflow-auto rounded bg-black/40 p-2 text-[11px] leading-snug text-muted whitespace-pre-wrap">
+            <pre
+              ref={(el) => {
+                // ans Ende scrollen — dort steht der Fehler
+                if (el) el.scrollTop = el.scrollHeight;
+              }}
+              className="mt-2 max-h-60 overflow-auto rounded bg-black/40 p-2 text-[11px] leading-snug text-muted whitespace-pre-wrap">
               {info.log}
             </pre>
           )}

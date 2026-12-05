@@ -166,7 +166,12 @@ export function readStatus(): UpdateStatus | null {
 export function logTail(lines = 30): string {
   try {
     const txt = fs.readFileSync(LOG_FILE, "utf8");
-    return txt.split("\n").slice(-lines - 1).join("\n").trim();
+    return txt
+      .replace(/\x1b\[[0-9;]*m/g, "") // Terminal-Farbcodes entfernen
+      .split("\n")
+      .slice(-lines - 1)
+      .join("\n")
+      .trim();
   } catch {
     return "";
   }
