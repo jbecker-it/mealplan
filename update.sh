@@ -7,7 +7,8 @@
 #
 #  Ablauf:
 #    1. Neueste Version holen (git fetch + Fast-Forward auf den Upstream)
-#    2. Server stoppen
+#    2. Server stoppen (mit systemd: systemctl stop mealplan — über
+#       mealplan.sh, damit Restart=on-failure nicht dazwischenfunkt)
 #    3. Abhängigkeiten (npm install) + Build (npm run build)
 #    4. Server starten
 #  Schlägt Schritt 3 fehl, wird automatisch auf den alten Stand
@@ -55,6 +56,14 @@ main() {
   build() {
     npm install --no-audit --no-fund && npm run build
   }
+
+  # Sicherung: Läuft dieses Script selbst im Dienst mealplan.service, würde
+  # „systemctl stop“ es mitten im Update beenden. (Die Web-App startet es
+  # deshalb per systemd-run als eigene Unit.)
+  if grep -qE '/mealplan\.service$' /proc/self/cgroup 2>/dev/null; then
+    status failed fetch "Update läuft im Dienst mealplan.service und würde sich beim Neustart selbst beenden — bitte im Terminal: ./mealplan.sh update"
+    return 1
+  fi
 
   status running fetch "Neueste Version wird geladen …"
   [ -n "$OLD" ] || { status failed fetch "Kein Git-Repository — Update nicht möglich."; return 1; }

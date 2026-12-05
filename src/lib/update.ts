@@ -5,7 +5,7 @@
 // also genau den Prozess beendet, der sie angestoßen hat. Fortschritt
 // schreibt update.sh nach data/update-status.json, die Ausgabe nach
 // logs/update.log.
-import { execFile, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { db, DB_PATH } from "./db";
@@ -172,12 +172,97 @@ export function logTail(lines = 30): string {
   }
 }
 
+/**
+ * Läuft der Server als systemd-Dienst (mealplan.service)? Dann darf
+ * update.sh NICHT als normaler Kindprozess laufen: „systemctl stop“
+ * beendet alle Prozesse des Dienstes (auch abgekoppelte), und
+ * Restart=on-failure würde den alten Server während des Builds wieder
+ * hochfahren. Stattdessen läuft das Update als eigene, kurzlebige
+ * systemd-Unit (systemd-run).
+ */
+export function underSystemd(): boolean {
+  if (process.env.INVOCATION_ID) return true;
+  try {
+    return /\.service$/m.test(fs.readFileSync("/proc/self/cgroup", "utf8"));
+  } catch {
+    return false;
+  }
+}
+
+function isRoot(): boolean {
+  return typeof process.getuid === "function" && process.getuid() === 0;
+}
+
+// Ergebnisse merken: installBlocker() läuft bei jeder Status-Abfrage.
+const probe = new Map<string, boolean>();
+function cached(key: string, fn: () => boolean): boolean {
+  if (!probe.has(key)) probe.set(key, fn());
+  return probe.get(key)!;
+}
+
+function sudoWorks(): boolean {
+  return cached("sudo", () => {
+    try {
+      execFileSync("sudo", ["-n", "true"], { stdio: "ignore", timeout: 5000 });
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
+function hasSystemdRun(): boolean {
+  return cached("systemd-run", () => {
+    try {
+      execFileSync("systemd-run", ["--version"], { stdio: "ignore", timeout: 5000 });
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
 /** Gründe, warum aus der Web-App nicht installiert werden kann (oder null). */
 export function installBlocker(): string | null {
   if (process.env.NODE_ENV !== "production")
     return "Entwicklungsmodus (npm run dev) — Updates hier bitte per git pull.";
   if (!fs.existsSync(SCRIPT)) return "update.sh fehlt im App-Verzeichnis.";
+  if (underSystemd()) {
+    if (!hasSystemdRun())
+      return "Läuft als systemd-Dienst, aber systemd-run fehlt — bitte im Terminal: ./mealplan.sh update";
+    if (!isRoot() && !sudoWorks())
+      return "Läuft als systemd-Dienst ohne Root-Rechte (und ohne sudo ohne Passwort) — bitte im Terminal: ./mealplan.sh update";
+  }
   return null;
+}
+
+/** Startet update.sh als eigene systemd-Unit (außerhalb von mealplan.service). */
+function launchViaSystemd(stamp: string): Promise<void> {
+  const uid = process.getuid?.() ?? 0;
+  const gid = process.getgid?.() ?? 0;
+  const args = [
+    `--unit=mealplan-update-${stamp.replace(/[^0-9A-Za-z]/g, "")}`,
+    "--description=Mealplan Update",
+    "--collect",
+    "--quiet",
+    `--uid=${uid}`,
+    `--gid=${gid}`,
+    `--working-directory=${APP_DIR}`,
+    `--property=StandardOutput=append:${LOG_FILE}`,
+    `--property=StandardError=append:${LOG_FILE}`,
+    `--setenv=HOME=${process.env.HOME ?? ""}`,
+    `--setenv=PATH=${process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin"}`,
+    "--setenv=GIT_TERMINAL_PROMPT=0",
+    "/bin/bash",
+    SCRIPT,
+  ];
+  const [cmd, cmdArgs] = isRoot() ? ["systemd-run", args] : ["sudo", ["-n", "systemd-run", ...args]];
+  return new Promise((resolve, reject) => {
+    execFile(cmd, cmdArgs as string[], { timeout: 20000 }, (err, _out, stderr) => {
+      if (err) reject(new Error((stderr || err.message).trim()));
+      else resolve();
+    });
+  });
 }
 
 /** Startet update.sh losgelöst vom Server-Prozess. */
@@ -207,25 +292,44 @@ export async function startUpdate(): Promise<{ ok: true; backup: string } | { ok
     finishedAt: null,
   };
   fs.writeFileSync(STATUS_FILE, JSON.stringify(status) + "\n");
+  const systemd = underSystemd();
+  fs.appendFileSync(
+    LOG_FILE,
+    `\n===== Update gestartet ${status.startedAt} (Backup: ${backup}${systemd ? ", via systemd-run" : ""}) =====\n`
+  );
 
+  const fail = (e: unknown) => {
+    const msg = `Update-Prozess konnte nicht gestartet werden: ${e instanceof Error ? e.message : String(e)}`;
+    fs.writeFileSync(
+      STATUS_FILE,
+      JSON.stringify({ ...status, state: "failed", message: msg, finishedAt: new Date().toISOString() }) + "\n"
+    );
+    return { ok: false as const, error: msg };
+  };
+
+  if (systemd) {
+    try {
+      await launchViaSystemd(stamp);
+    } catch (e) {
+      return fail(e);
+    }
+    return { ok: true, backup };
+  }
+
+  // Ohne systemd: abgekoppelter Prozess in eigener Session — überlebt das
+  // Stoppen des Servers (mealplan.sh stop beendet nur die Server-Prozesse).
   const out = fs.openSync(LOG_FILE, "a");
-  fs.writeSync(out, `\n===== Update gestartet ${status.startedAt} (Backup: ${backup}) =====\n`);
   try {
     const child = spawn("bash", [SCRIPT], {
       cwd: APP_DIR,
-      detached: true, // eigene Session: überlebt das Stoppen des Servers
+      detached: true,
       stdio: ["ignore", out, out],
       env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
     });
     child.on("error", () => {});
     child.unref();
   } catch (e) {
-    const msg = `Update-Prozess konnte nicht gestartet werden: ${e instanceof Error ? e.message : String(e)}`;
-    fs.writeFileSync(
-      STATUS_FILE,
-      JSON.stringify({ ...status, state: "failed", message: msg, finishedAt: new Date().toISOString() }) + "\n"
-    );
-    return { ok: false, error: msg };
+    return fail(e);
   } finally {
     fs.closeSync(out);
   }
