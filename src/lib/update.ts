@@ -236,6 +236,11 @@ export function installBlocker(): string | null {
   return null;
 }
 
+const PASS_ENV = [
+  "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
+  "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR", "LANG", "LC_ALL",
+];
+
 /** Startet update.sh als eigene systemd-Unit (außerhalb von mealplan.service). */
 function launchViaSystemd(stamp: string): Promise<void> {
   const uid = process.getuid?.() ?? 0;
@@ -253,6 +258,9 @@ function launchViaSystemd(stamp: string): Promise<void> {
     `--setenv=HOME=${process.env.HOME ?? ""}`,
     `--setenv=PATH=${process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin"}`,
     "--setenv=GIT_TERMINAL_PROMPT=0",
+    // Proxy/Zertifikate/Sprache übernehmen — eine systemd-Unit startet
+    // sonst mit leerer Umgebung (npm install / Google Fonts beim Build)
+    ...PASS_ENV.filter((k) => process.env[k]).map((k) => `--setenv=${k}=${process.env[k]}`),
     "/bin/bash",
     SCRIPT,
   ];

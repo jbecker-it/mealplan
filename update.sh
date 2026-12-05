@@ -53,8 +53,13 @@ main() {
     echo "[update $(date '+%F %T')] $1 · $2 · $3"
   }
 
+  # npm install nur, wenn sich Abhängigkeiten geändert haben (oder fehlen)
+  deps_changed() {
+    [ ! -d "$DIR/node_modules" ] || ! git diff --quiet "$OLD" "$NEW" -- package.json package-lock.json
+  }
   build() {
-    npm install --no-audit --no-fund && npm run build
+    if deps_changed; then npm install --no-audit --no-fund || return 1; fi
+    npm run build
   }
 
   # Sicherung: Läuft dieses Script selbst im Dienst mealplan.service, würde
@@ -97,15 +102,31 @@ main() {
   fi
 
   status running build "Abhängigkeiten + Build (dauert ca. 1–2 Min) …"
+  # Bisherigen Build aufheben: Bei einem Fehler wird er unverändert wieder
+  # eingesetzt — ohne Neu-Build (der z. B. ohne Internet ebenso scheitern
+  # würde und den Server sonst gar nicht mehr hochkommen ließe).
+  rm -rf "$DIR/.next.prev"
+  [ -d "$DIR/.next" ] && mv "$DIR/.next" "$DIR/.next.prev"
   if ! build; then
     status running rollback "Build fehlgeschlagen — alter Stand wird wiederhergestellt …"
+    local had_deps=0
+    deps_changed && had_deps=1
     git reset --hard --quiet "$OLD"
-    build || true
+    if [ -d "$DIR/.next.prev" ]; then
+      rm -rf "$DIR/.next"
+      mv "$DIR/.next.prev" "$DIR/.next"
+      # Alter Build passt zum alten Code — nicht als veraltet neu bauen
+      touch "$DIR/.next/BUILD_ID"
+      [ "$had_deps" -eq 1 ] && { npm install --no-audit --no-fund || true; }
+    else
+      npm install --no-audit --no-fund && npm run build || true
+    fi
     bash "$DIR/mealplan.sh" start
     NEW=""
     status failed build "Build der neuen Version fehlgeschlagen — alte Version wurde wiederhergestellt. Details: logs/update.log"
     return 1
   fi
+  rm -rf "$DIR/.next.prev"
 
   status running start "Server wird gestartet …"
   if ! bash "$DIR/mealplan.sh" start; then
