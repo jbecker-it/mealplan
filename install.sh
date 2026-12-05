@@ -188,25 +188,10 @@ log "Schritt 5/5: Server starten (Port $PORT) ..."
 mkdir -p "$DIR/logs"
 echo "PORT=$PORT" > "$DIR/.mealplan.env"
 
-# Bereits laufende Instanz stoppen (idempotent)
-if [ -f "$DIR/.mealplan.pid" ] && kill -0 "$(cat "$DIR/.mealplan.pid")" 2>/dev/null; then
-  log "Bestehende Instanz (PID $(cat "$DIR/.mealplan.pid")) wird neu gestartet ..."
-  kill "$(cat "$DIR/.mealplan.pid")" 2>/dev/null || true
-  sleep 2
-fi
-pkill -f "next start" 2>/dev/null || true
-sleep 1
-
-nohup npm start -- -p "$PORT" > "$DIR/logs/server.log" 2>&1 &
-echo $! > "$DIR/.mealplan.pid"
-
-# Auf Bereitschaft warten (max. 30 s)
-READY=0
-for _ in $(seq 1 30); do
-  if curl -s -o /dev/null "http://127.0.0.1:$PORT/"; then READY=1; break; fi
-  sleep 1
-done
-[ "$READY" -eq 1 ] || die "Server nicht erreichbar — Log prüfen: $DIR/logs/server.log"
+# (Neu-)Start über mealplan.sh — richtet mit systemd automatisch den
+# Dienst mealplan.service inkl. Autostart nach Reboot ein (idempotent).
+bash "$DIR/mealplan.sh" restart \
+  || die "Server nicht erreichbar — Log prüfen: $DIR/logs/server.log"
 
 # Lokale IP für die Anzeige
 IP="$(hostname -I 2>/dev/null | awk '{print $1}')"

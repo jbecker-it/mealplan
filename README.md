@@ -37,7 +37,14 @@ cd mealplan && git pull && bash install.sh
 ./mealplan.sh start      # starten
 ./mealplan.sh restart    # neu starten
 ./mealplan.sh logs       # letztes Log
+./mealplan.sh update     # git pull + Build (bei Bedarf) + Neustart
 ```
+
+Mit systemd (Standard im Debian/Ubuntu-LXC) richtet `mealplan.sh start`
+beim ersten Mal automatisch den Dienst `mealplan.service` ein und nutzt
+ihn danach für start/stop/restart: Die App startet nach jedem Reboot von
+selbst und wird nach einem Absturz neu gestartet. Ohne systemd läuft sie
+wie bisher per `nohup` (dann ohne Autostart).
 
 ## Funktionen
 
