@@ -80,7 +80,12 @@ main() {
   fi
 
   status running stop "Server wird gestoppt …"
-  bash "$DIR/mealplan.sh" stop
+  if ! bash "$DIR/mealplan.sh" stop; then
+    git reset --hard --quiet "$OLD"
+    NEW=""
+    status failed stop "Server konnte nicht gestoppt werden — nichts geändert, die alte Version läuft weiter."
+    return 1
+  fi
 
   status running build "Abhängigkeiten + Build (dauert ca. 1–2 Min) …"
   if ! build; then

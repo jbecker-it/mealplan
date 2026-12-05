@@ -47,7 +47,7 @@ running_pid() {
     cat "$PIDFILE"
     return 0
   fi
-  pgrep -f "next start" | head -1 || true
+  port_pids | head -1 || true
 }
 
 do_start() {
@@ -103,8 +103,26 @@ do_stop() {
 }
 
 port_pids() {
-  ss -ltnp 2>/dev/null | grep -E "[:.]${PORT}[[:space:]]" \
-    | grep -oP 'pid=\K[0-9]+' | sort -u
+  {
+    ss -ltnp 2>/dev/null | grep -E "[:.]${PORT}[[:space:]]" \
+      | grep -oP 'pid=\K[0-9]+' || true
+    # Fallback ohne ss (iproute2 fehlt): Server-Prozesse dieses App-
+    # Verzeichnisses (npm start → next start → next-server) über /proc
+    app_pids
+  } | sort -u
+}
+
+app_pids() {
+  local d pid cmd
+  for d in /proc/[0-9]*; do
+    pid="${d#/proc/}"
+    [ "$pid" = "$$" ] && continue
+    [ "$(readlink "$d/cwd" 2>/dev/null)" = "$DIR" ] || continue
+    cmd="$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null)" || continue
+    case "$cmd" in
+      *"npm start"*|*"next start"*|next-server*|*"/next start"*) echo "$pid" ;;
+    esac
+  done
 }
 
 do_status() {
