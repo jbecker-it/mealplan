@@ -3,6 +3,15 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { fmtQty, isCountable } from "@/lib/units";
+import {
+  MarketBar,
+  AlternativeDialog,
+  AvailBadge,
+  isUnavailable,
+  type AltTarget,
+  type AvailStatus,
+  type Market,
+} from "./ReweTools";
 
 interface Rewe {
   productId: string;
@@ -26,6 +35,10 @@ interface Item {
   checked: boolean;
   shop_url: string;
   rewe: Rewe | null;
+  needed_g: number;
+  availability: { status: AvailStatus; checkedAt: string } | null;
+  // einmalige Alternative aktiv (originalTitle = feste Zuordnung)
+  override: { originalTitle: string | null } | null;
 }
 interface Group {
   category: string;
@@ -36,7 +49,13 @@ interface ListData {
   groups: Group[];
   total: number;
   checkedCount: number;
-  rewe: { totalCents: number; mappedCount: number; unmappedCount: number };
+  rewe: {
+    totalCents: number;
+    mappedCount: number;
+    unmappedCount: number;
+    market: Market | null;
+    availability: { counts: Record<string, number>; lastCheck: string | null };
+  };
 }
 
 const euro = (cents: number) =>
@@ -47,6 +66,7 @@ const packHint = (it: Item) => (it.rewe?.packs != null ? `${it.rewe.packs}×` : 
 
 export default function ListClient() {
   const [data, setData] = useState<ListData | null>(null);
+  const [alt, setAlt] = useState<AltTarget | null>(null);
 
   const load = useCallback(() => {
     fetch("/api/list").then((r) => r.json()).then(setData).catch(() => {});
@@ -74,7 +94,9 @@ export default function ListClient() {
   }
 
   async function resetChecks() {
-    if (!data || !confirm("Alle Haken entfernen?")) return;
+    if (!data) return;
+    const hasOverrides = data.groups.some((g) => g.items.some((it) => it.override));
+    if (!confirm(hasOverrides ? "Alle Haken und einmaligen Alternativen entfernen?" : "Alle Haken entfernen?")) return;
     await fetch("/api/list", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -88,6 +110,17 @@ export default function ListClient() {
   // auf die nächste Zutat um, bevor der Browser ihn öffnet.
   function openedInRewe(it: Item) {
     if (!it.checked) setTimeout(() => toggle(it), 0);
+  }
+
+  function openAlt(it: Item) {
+    setAlt({
+      ingredientId: it.ingredient_id,
+      name: it.name,
+      neededG: it.needed_g,
+      status: it.availability?.status ?? null,
+      current: it.rewe ? { title: it.rewe.title, brand: it.rewe.brand } : null,
+      override: it.override,
+    });
   }
 
   if (!data) return <div className="py-20 text-center text-muted">Lade…</div>;
@@ -134,7 +167,7 @@ export default function ListClient() {
             {packHint(next) && ` · ${packHint(next)}`}
           </a>
         )}
-        {data.checkedCount > 0 && (
+        {(data.checkedCount > 0 || data.groups.some((g) => g.items.some((it) => it.override))) && (
           <button onClick={resetChecks} className="rounded-lg bg-card px-3 py-1.5 text-sm text-muted hover:text-foreground">
             Haken zurücksetzen
           </button>
@@ -145,6 +178,16 @@ export default function ListClient() {
           </button>
         )}
       </div>
+
+      {data.total > 0 && (
+        <MarketBar
+          market={data.rewe.market}
+          template={data.template}
+          counts={data.rewe.availability.counts}
+          lastCheck={data.rewe.availability.lastCheck}
+          onChanged={load}
+        />
+      )}
 
       {data.total === 0 && (
         <div className="rounded-xl border border-dashed border-line bg-card p-10 text-center text-muted">
@@ -159,7 +202,7 @@ export default function ListClient() {
           </div>
           <ul className="divide-y divide-line">
             {g.items.map((it) => (
-              <li key={it.ingredient_id} className="flex items-center gap-3 px-4 py-2">
+              <li key={it.ingredient_id} className="flex items-center gap-2 px-3 py-2 sm:gap-3 sm:px-4">
                 <input
                   type="checkbox"
                   checked={it.checked}
@@ -180,14 +223,21 @@ export default function ListClient() {
                   <span className="h-9 w-9 shrink-0 rounded-md border border-dashed border-line" />
                 )}
                 <span className={`min-w-0 flex-1 text-sm ${it.checked ? "text-muted line-through" : ""}`}>
-                  <span className="block truncate">{it.name}</span>
+                  <span className="block truncate">
+                    {it.availability && <AvailBadge status={it.availability.status} checkedAt={it.availability.checkedAt} />}
+                    {it.name}
+                  </span>
                   {it.rewe && (
                     <a
                       href={it.rewe.url}
                       target="_blank"
                       rel="noreferrer"
-                      className="block truncate text-xs text-muted/70 hover:text-accent"
+                      title={it.override ? `Einmalige Alternative statt: ${it.override.originalTitle ?? "–"}` : undefined}
+                      className={`block truncate text-xs hover:text-accent ${
+                        isUnavailable(it.availability?.status) ? "text-warn/80" : "text-muted/70"
+                      }`}
                     >
+                      {it.override && <span className="text-accent">↺ einmalig: </span>}
                       {it.rewe.brand ? `${it.rewe.brand} · ` : ""}
                       {it.rewe.title}
                       {it.rewe.vegan && " 🌱"}
@@ -202,7 +252,8 @@ export default function ListClient() {
                 {it.rewe?.priceCents != null && (
                   <span className="shrink-0 text-right text-sm font-medium tabular-nums">
                     {it.rewe.packs != null && (
-                      <span className="text-xs text-muted">
+                      // Handy: Packungsanzahl steht schon am 🛒-Knopf
+                      <span className="hidden text-xs text-muted sm:inline">
                         {it.rewe.packs}× {euro(it.rewe.priceCents)}
                       </span>
                     )}
@@ -214,6 +265,26 @@ export default function ListClient() {
                 <span className="hidden max-w-40 truncate text-xs text-muted/60 lg:inline" title={it.used_in}>
                   {it.used_in}
                 </span>
+                {(isUnavailable(it.availability?.status) || it.override) && (
+                  <button
+                    onClick={() => openAlt(it)}
+                    title={it.override ? "Einmalige Alternative ändern oder zurücknehmen" : "Alternative im Markt finden"}
+                    className={`shrink-0 rounded-lg border px-2 py-1 text-xs font-medium transition ${
+                      it.override
+                        ? "border-line text-muted hover:text-foreground"
+                        : "border-warn/60 text-warn hover:bg-warn/10"
+                    }`}
+                  >
+                    {it.override ? (
+                      "↺"
+                    ) : (
+                      <>
+                        <span className="sm:hidden" aria-label="Alternative">⇄</span>
+                        <span className="hidden sm:inline">Alternative</span>
+                      </>
+                    )}
+                  </button>
+                )}
                 <a
                   href={it.shop_url}
                   target="_blank"
@@ -237,6 +308,16 @@ export default function ListClient() {
           </ul>
         </div>
       ))}
+
+      {alt && (
+        <AlternativeDialog
+          target={alt}
+          template={data.template}
+          market={data.rewe.market}
+          onClose={() => setAlt(null)}
+          onDone={load}
+        />
+      )}
     </div>
   );
 }

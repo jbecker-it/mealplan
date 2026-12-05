@@ -11,6 +11,8 @@ Befehle: status    {}
          discounts {"market":"123"}
          shop_overview {"market":"123","plz":"35418"}
          categorize {"market":"123","queries":["Haferflocken","Tofu"],"n":5}
+         availability {"market":"123","items":[{"key":"p:157910","id":"157910","title":"…"},
+                                               {"key":"q:tofu","query":"Tofu"}]}
 service weggelassen → automatisch PICKUP, dann DELIVERY (erster Treffer gewinnt).
 
 Ausgabe:  JSON auf stdout. Fehler: JSON auf stderr, Exit-Code != 0.
@@ -210,22 +212,18 @@ def cmd_refresh(args):
         pid, title = p.get("id"), p.get("title")
         # 1) Detail
         try:
-            d = client.get_product_by_id(market, pid)
-            return {"id": pid, "ok": True, "product": slim_product(d), "source": "detail"}
+            d = slim_product(client.get_product_by_id(market, pid))
+            if (d.get("priceCents") or 0) > 0:
+                return {"id": pid, "ok": True, "product": d, "source": "detail", "status": "available"}
         except Exception:  # noqa: BLE001
             pass
-        # 2) Suche (funktioniert auch in Delivery-Märkten)
-        try:
-            res = _bridge_search(client, market, title or "", 5, 1, False)
-            for sp in res.get("products") or []:
-                if sp["productId"] == pid:
-                    return {"id": pid, "ok": True, "product": sp, "source": "search"}
-            best = (res.get("products") or [None])[0]
-            if best:
-                return {"id": pid, "ok": True, "product": best, "source": "search-best"}
-        except Exception:  # noqa: BLE001
-            pass
-        return {"id": pid, "ok": False}
+        # 2) Suche (funktioniert auch in Delivery-Märkten). Nur ein Treffer
+        # mit derselben productId zählt — ein anderes Produkt darf nicht
+        # still Preis/Bild der Zuordnung übernehmen.
+        status, sp = _check_product(client, market, pid, title, detail_tried=True)
+        if sp:
+            return {"id": pid, "ok": True, "product": sp, "source": "search", "status": status}
+        return {"id": pid, "ok": False, "status": status}
 
     with ThreadPoolExecutor(max_workers=4) as ex:
         results = list(ex.map(one, products))
@@ -299,6 +297,72 @@ def cmd_categorize(args):
     out({"results": results})
 
 
+def _check_product(client, market, pid, title, detail_tried=False):
+    """Ist das Produkt pid im Markt gelistet? → (status, slim_product|None).
+    1) Produktdetail (nur Pickup-Märkte; Preis = Listing im Markt vorhanden),
+    2) Suche nach dem Titel (beide Markttypen), Treffer mit gleicher productId.
+    Findet die Suche Produkte, aber nicht dieses → „unavailable“.
+    Schlagen alle Abfragen fehl → „error“ (Status unbekannt)."""
+    if not detail_tried:
+        try:
+            d = slim_product(client.get_product_by_id(market, pid))
+            if (d.get("priceCents") or 0) > 0:
+                return "available", d
+        except Exception:  # noqa: BLE001
+            pass
+    searched = False
+    # Erst der volle Titel, dann ohne Mengenangabe („… 500g“) — die REWE-Suche
+    # ist bei langen Titeln manchmal wählerisch.
+    queries = [title or ""]
+    short = " ".join(w for w in (title or "").split() if not any(c.isdigit() for c in w))
+    if short and short != title:
+        queries.append(short)
+    for q in queries:
+        if not q.strip():
+            continue
+        try:
+            res = _bridge_search(client, market, q, 30, 1, False)
+            searched = True
+        except Exception:  # noqa: BLE001
+            continue
+        for sp in res.get("products") or []:
+            if str(sp.get("productId")) == str(pid):
+                return "available", slim_product(sp)
+    return ("unavailable" if searched else "error"), None
+
+
+def cmd_availability(args):
+    """Verfügbarkeit mehrerer Einträge im Markt prüfen (4 Worker).
+    Eintrag mit id → zugeordnetes Produkt prüfen (available/unavailable),
+    Eintrag mit query → gibt es überhaupt etwas im Markt? (found/none).
+    Liefert aktuelle Produktdaten mit, damit der Preis-Cache frisch ist."""
+    client = load_client()
+    market = args.get("market")
+    items = args.get("items") or []
+    if not market or not items:
+        die("market und items fehlen")
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(it):
+        key = it.get("key")
+        try:
+            if it.get("id"):
+                status, prod = _check_product(client, market, str(it["id"]), it.get("title") or "")
+                return {"key": key, "status": status, "product": prod}
+            q = (it.get("query") or "").strip()
+            if not q:
+                return {"key": key, "status": "error", "product": None}
+            res = _bridge_search(client, market, q, 1, 1, False)
+            prods = res.get("products") or []
+            return {"key": key, "status": "found" if prods else "none", "product": None}
+        except Exception as e:  # noqa: BLE001
+            return {"key": key, "status": "error", "product": None, "error": str(e)}
+
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        results = list(ex.map(one, items))
+    out({"market": market, "results": results})
+
+
 def _bridge_search(client, market, query, n, page, vegan):
     """Suche direkt via FFI (ServiceType-Tipp PICKUP→DELIVERY)."""
     from rewerse._ffi import call
@@ -335,6 +399,7 @@ def main() -> None:
         "refresh": cmd_refresh,
         "shop_overview": cmd_shop_overview,
         "categorize": cmd_categorize,
+        "availability": cmd_availability,
     }
     fn = handlers.get(cmd)
     if not fn:

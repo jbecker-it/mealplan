@@ -165,6 +165,27 @@ CREATE TABLE IF NOT EXISTS rewe_product (
   nutrition_json TEXT,
   updated_at TEXT DEFAULT (datetime('now'))
 );
+
+-- Verfügbarkeit im Online-Sortiment eines Markts (Abholung/Lieferung).
+-- item_key: 'p:<productId>' (zugeordnetes Produkt) oder 'q:<zutat>' (Suche).
+-- status: available | unavailable | found | none | error
+CREATE TABLE IF NOT EXISTS rewe_availability (
+  market TEXT NOT NULL,
+  item_key TEXT NOT NULL,
+  status TEXT NOT NULL,
+  checked_at TEXT DEFAULT (datetime('now')),
+  PRIMARY KEY (market, item_key)
+);
+
+-- Einmalige Alternative: gilt nur für diese Einkaufsliste (Template),
+-- die feste Zuordnung Zutat → Produkt bleibt unverändert.
+CREATE TABLE IF NOT EXISTS list_override (
+  week_key TEXT NOT NULL,
+  ingredient_id INTEGER NOT NULL,
+  product_id TEXT NOT NULL,
+  created_at TEXT DEFAULT (datetime('now')),
+  PRIMARY KEY (week_key, ingredient_id)
+);
 `;
 
 function createDb(): DbInstance {

@@ -171,7 +171,11 @@ export default function ReWeClient() {
     try {
       const r = await fetch("/api/rewe/refresh", { method: "POST" });
       const j = await r.json();
-      if (r.ok) setRMsg(`${j.updated}/${j.total} aktualisiert${j.failed ? `, ${j.failed} fehlgeschlagen` : ""}`);
+      if (r.ok) setRMsg(
+          `${j.updated}/${j.total} aktualisiert` +
+            (j.unavailable ? `, ${j.unavailable} im Markt nicht gelistet` : "") +
+            (j.failed - (j.unavailable || 0) > 0 ? `, ${j.failed - (j.unavailable || 0)} fehlgeschlagen` : "")
+        );
       else setRMsg(`Fehler: ${j.error || "unbekannt"}`);
       await loadStatus();
     } catch {

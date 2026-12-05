@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireAuth } from "@/lib/auth";
 import { readJson, badJson } from "@/lib/body";
-import { upsertProduct, type ReweProduct } from "@/lib/rewe";
+import { upsertProduct, activeMarket, setAvailability, productKey, type ReweProduct } from "@/lib/rewe";
 
 // POST {ingredientId, productId|null, product?} → Zutat ↔ REWE-Produkt
 // zuordnen (productId=null löscht die Zuordnung).
@@ -26,8 +26,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Zutat unbekannt" }, { status: 404 });
 
   if (productId) {
-    if (product && product.productId === productId) upsertProduct(product);
-    else {
+    if (product && product.productId === productId) {
+      upsertProduct(product);
+      // Produktdaten stammen aus der Suche im aktiven Markt → dort gelistet
+      const market = activeMarket();
+      if (market) setAvailability(market.wwIdent, productKey(productId), "available");
+    } else {
       const known = db
         .prepare("SELECT product_id FROM rewe_product WHERE product_id = ?")
         .get(productId);

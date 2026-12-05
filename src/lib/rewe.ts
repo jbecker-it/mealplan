@@ -152,24 +152,8 @@ export function setActiveMarket(m: ReweMarket): void {
 
 // ---------- Rechen-Helfer (Listen-Kosten) ----------
 
-/** "500g (1 kg = 3,38 €)" → 500, "1L" → 1000, "250 ml" → 250. */
-export function grammageToGrams(g: string | null | undefined): number | null {
-  if (!g) return null;
-  const m = g.match(/(\d+(?:[.,]\d+)?)\s*(mg|g|kg|ml|l)\b/i);
-  if (!m) return null;
-  const val = parseFloat(m[1].replace(",", "."));
-  if (!isFinite(val) || val <= 0) return null;
-  switch (m[2].toLowerCase()) {
-    case "mg":
-      return val / 1000;
-    case "kg":
-      return val * 1000;
-    case "l":
-      return val * 1000;
-    default:
-      return val; // g und ml ≈ g
-  }
-}
+// Auch im Browser nutzbar (ohne DB-Import) → eigenes Modul.
+export { grammageToGrams, packsFor } from "./grammage";
 
 // Links in den REWE-Onlineshop. Eine öffentliche „Warenkorb per URL“-
 // Schnittstelle gibt es nicht — die Links führen zur Produktseite bzw. zur
@@ -198,4 +182,45 @@ export function reweProductUrl(title: string, productId: string): string {
 /** Produktsuche im Shop (für Zutaten ohne Zuordnung) */
 export function reweUrl(term: string): string {
   return `https://www.rewe.de/suche/produkte?search=${encodeURIComponent(term)}`;
+}
+
+// ---------- Verfügbarkeit (Online-Sortiment des Markts) ----------
+// „available“ heißt: im Markt für Abholung/Lieferung gelistet — nicht, dass
+// das Regal gerade voll ist (echte Bestände liefert die Schnittstelle nicht).
+
+export type AvailabilityStatus =
+  | "available" // zugeordnetes Produkt ist im Markt gelistet
+  | "unavailable" // zugeordnetes Produkt ist im Markt nicht gelistet
+  | "found" // ohne Zuordnung: Suche nach der Zutat findet etwas
+  | "none" // ohne Zuordnung: Suche findet nichts
+  | "error"; // Prüfung fehlgeschlagen
+
+export const productKey = (productId: string) => `p:${productId}`;
+export const queryKey = (name: string) => `q:${name.trim().toLowerCase()}`;
+
+export function setAvailability(market: string, key: string, status: AvailabilityStatus): void {
+  db.prepare(
+    `INSERT INTO rewe_availability (market, item_key, status, checked_at)
+     VALUES (?,?,?,datetime('now'))
+     ON CONFLICT(market, item_key) DO UPDATE SET status=excluded.status,
+       checked_at=excluded.checked_at`
+  ).run(market, key, status);
+}
+
+/** Alle Prüfergebnisse eines Markts: item_key → {status, checkedAt} */
+export function availabilityMap(
+  market: string
+): Map<string, { status: AvailabilityStatus; checkedAt: string }> {
+  const rows = db
+    .prepare("SELECT item_key, status, checked_at FROM rewe_availability WHERE market = ?")
+    .all(market) as Array<{ item_key: string; status: AvailabilityStatus; checked_at: string }>;
+  return new Map(rows.map((r) => [r.item_key, { status: r.status, checkedAt: r.checked_at }]));
+}
+
+/** Bekannte (früher gewählte) Märkte für die Schnellauswahl */
+export function knownMarkets(): ReweMarket[] {
+  const rows = db
+    .prepare("SELECT ww_ident, name, city, plz, street FROM rewe_market ORDER BY name COLLATE NOCASE")
+    .all() as Array<{ ww_ident: string; name: string; city: string | null; plz: string | null; street: string | null }>;
+  return rows.map((r) => ({ wwIdent: r.ww_ident, name: r.name, city: r.city, plz: r.plz, street: r.street }));
 }
