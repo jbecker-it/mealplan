@@ -63,7 +63,11 @@ do_start() {
   ensure_node
   build_if_stale
   mkdir -p "$DIR/logs"
-  ( cd "$DIR" && nohup npm start -- -p "$PORT" > "$LOG" 2>&1 & echo $! > "$PIDFILE" )
+  # Nur der npm-Befehl selbst läuft im Hintergrund (kein Wrapper-Subshell,
+  # der die Ausgabe des Aufrufers offen hält) — PID-Datei = npm-Prozess.
+  ( cd "$DIR" || exit 1
+    nohup npm start -- -p "$PORT" > "$LOG" 2>&1 < /dev/null &
+    echo $! > "$PIDFILE" )
   for _ in $(seq 1 15); do
     curl -s -o /dev/null "http://127.0.0.1:$PORT/" && { ok "Gestartet (Port $PORT)"; return 0; }
     sleep 1
