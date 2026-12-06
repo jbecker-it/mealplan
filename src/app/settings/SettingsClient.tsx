@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import UpdateSection from "./UpdateSection";
 
 interface Info {
   counts: {
@@ -160,6 +161,8 @@ export default function SettingsClient() {
           </p>
         )}
       </section>
+
+      <UpdateSection />
 
       {/* Backup */}
       <section className="mb-6 rounded-xl border border-line bg-card/50 p-4">

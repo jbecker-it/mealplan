@@ -23,11 +23,41 @@ Danach: Browser öffnen → `http://<server-ip>:3100` → beim ersten Start das
 App-Passwort wählen (einmalig, im Browser — kein Terminal-Input nötig).
 Fertig.
 
-Zum Aktualisieren:
+## Aktualisieren
+
+**In der Web-App:** Mehr → **Einstellungen → Aktualisierungen** →
+„Nach Updates suchen“. Gibt es eine neue Version, werden die Änderungen
+aufgelistet; „Jetzt aktualisieren“ installiert sie:
+
+1. Datenbank wird automatisch gesichert (`data/backups/pre-update-….db`)
+2. Neueste Version wird geholt (`git fetch` + Fast-Forward)
+3. Server stoppt, `npm install` + Build laufen, Server startet neu
+
+Die App ist dabei ca. 1–2 Minuten nicht erreichbar — die Seite wartet
+von selbst und meldet „Update installiert“, sobald die neue Version läuft.
+Scheitert der Build, wird automatisch der alte Stand wiederhergestellt und
+wieder gestartet (Fehlermeldung + Log direkt in den Einstellungen).
+Fortschritt: `data/update-status.json`, Log: `logs/update.log`.
+
+Läuft die App als systemd-Dienst (`mealplan.service`), startet die Web-App
+das Update per `systemd-run` als eigene, kurzlebige Unit
+(`mealplan-update-…`) — so beendet `systemctl stop mealplan` nicht das
+Update selbst, und der Dienst wird sauber über systemd gestoppt und
+gestartet. Dafür muss der Dienst als Root laufen (oder `sudo` ohne Passwort
+erlaubt sein); sonst zeigt die Seite einen Hinweis und das Update geht per
+`./mealplan.sh update` im Terminal.
+
+Gesperrt ist die Installation per Web, wenn lokal Dateien im Repo geändert
+wurden oder eigene Commits existieren (dann bitte manuell bereinigen) oder
+die App per `npm run dev` läuft.
+
+**Im Terminal** (gleicher Ablauf):
 
 ```bash
-cd mealplan && git pull && bash install.sh
+./mealplan.sh update
 ```
+
+Alternativ wie bisher: `git pull && bash install.sh`.
 
 ## Alltag
 
@@ -36,8 +66,15 @@ cd mealplan && git pull && bash install.sh
 ./mealplan.sh stop       # stoppen
 ./mealplan.sh start      # starten
 ./mealplan.sh restart    # neu starten
+./mealplan.sh update     # neueste Version holen, bauen, neu starten
 ./mealplan.sh logs       # letztes Log
 ```
+
+Mit systemd (Standard im Debian/Ubuntu-LXC) richtet `mealplan.sh start`
+beim ersten Mal automatisch den Dienst `mealplan.service` ein und nutzt
+ihn danach für start/stop/restart: Die App startet nach jedem Reboot von
+selbst und wird nach einem Absturz neu gestartet. Ohne systemd läuft sie
+wie bisher per `nohup` (dann ohne Autostart).
 
 ## Funktionen
 
