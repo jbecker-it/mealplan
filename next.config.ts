@@ -29,6 +29,7 @@ const nextConfig: NextConfig = {
           NEXT_PUBLIC_MP_DEMO: "1",
           NEXT_PUBLIC_BASE_PATH: basePath,
           NEXT_PUBLIC_MP_DEMO_VERSION: process.env.MP_DEMO_VERSION || "0",
+          NEXT_PUBLIC_MP_DEMO_ENCRYPTED: process.env.MP_DEMO_ENCRYPTED || "0",
         }
       : {}),
   },

@@ -2,3 +2,6 @@ node_modules/
 .build/
 .tmp-out/
 backend/routes.gen.ts
+# Unverschlüsselte DB-Exporte nie committen (nur demo.db.enc)
+data/*.db
+data/*.sqlite

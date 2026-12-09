@@ -52,23 +52,84 @@ async function idbSet(key: string, val: unknown): Promise<void> {
   }
 }
 
-let sqlDb: SqlJsDb | null = null;
+const ENCRYPTED = (globalThis as { __MP_DEMO_ENC__?: string }).__MP_DEMO_ENC__ === "1";
 
-async function init() {
-  const SQL = await initSqlJs({ locateFile: (f: string) => `${BASE}/demo/${f}` });
-  const saved = await idbGet<{ v: string; bytes: Uint8Array }>(IDB_KEY);
-  let bytes: Uint8Array | null = saved && saved.v === SEED_VERSION ? saved.bytes : null;
-  if (!bytes) {
-    const r = await fetch(`${BASE}/demo/demo.db?v=${SEED_VERSION}`);
-    const ct = r.headers.get("content-type") || "";
-    if (r.ok && !ct.includes("text/html")) bytes = new Uint8Array(await r.arrayBuffer());
-  }
-  sqlDb = bytes ? new SQL.Database(bytes) : new SQL.Database();
+let sqlDb: SqlJsDb | null = null;
+let SQL: Awaited<ReturnType<typeof initSqlJs>> | null = null;
+let encBytes: Uint8Array | null = null;
+let resolveReady: () => void = () => {};
+const ready = new Promise<void>((r) => (resolveReady = r));
+
+async function fetchBytes(name: string): Promise<Uint8Array | null> {
+  const r = await fetch(`${BASE}/demo/${name}?v=${SEED_VERSION}`);
+  const ct = r.headers.get("content-type") || "";
+  return r.ok && !ct.includes("text/html") ? new Uint8Array(await r.arrayBuffer()) : null;
+}
+
+function open(bytes: Uint8Array | null) {
+  sqlDb = bytes ? new SQL!.Database(bytes) : new SQL!.Database();
   sqlDb.exec("PRAGMA foreign_keys = ON");
   setRawDb(sqlDb);
   setDbSize(bytes?.byteLength ?? 0);
+  resolveReady();
 }
-const ready = init();
+
+// "ready": Daten geladen · "locked": verschlüsselt, wartet auf unlock(passwort)
+const boot: Promise<"ready" | "locked"> = (async () => {
+  SQL = await initSqlJs({ locateFile: (f: string) => `${BASE}/demo/${f}` });
+  const saved = await idbGet<{ v: string; bytes: Uint8Array }>(IDB_KEY);
+  if (saved && saved.v === SEED_VERSION) {
+    open(saved.bytes);
+    return "ready";
+  }
+  if (ENCRYPTED) {
+    encBytes = await fetchBytes("demo.db.enc");
+    if (!encBytes) throw new Error("Demo-Daten fehlen");
+    return "locked";
+  }
+  open(await fetchBytes("demo.db"));
+  return "ready";
+})();
+
+export async function status(): Promise<"ready" | "locked"> {
+  const s = await boot;
+  return sqlDb ? "ready" : s;
+}
+
+/** Format: "MPENC1" | salt(16) | iv(12) | AES-256-GCM(gzip(db)) — s. demo/encrypt-db.mjs */
+async function decrypt(buf: Uint8Array, password: string): Promise<Uint8Array> {
+  if (new TextDecoder().decode(buf.slice(0, 6)) !== "MPENC1") throw new Error("Unbekanntes Format");
+  const salt = buf.slice(6, 22);
+  const iv = buf.slice(22, 34);
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, [
+    "deriveKey",
+  ]);
+  const key = await crypto.subtle.deriveKey(
+    { name: "PBKDF2", hash: "SHA-256", salt, iterations: 600_000 },
+    base,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["decrypt"]
+  );
+  const packed = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, buf.slice(34));
+  const stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+/** Passwort prüfen und Daten entschlüsseln. false = falsches Passwort. */
+export async function unlock(password: string): Promise<boolean> {
+  if ((await boot) === "ready" || sqlDb) return true;
+  let bytes: Uint8Array;
+  try {
+    bytes = await decrypt(encBytes!, password);
+  } catch {
+    return false;
+  }
+  open(bytes);
+  // Auf diesem Gerät merken (bis „Zurücksetzen“)
+  await idbSet(IDB_KEY, { v: SEED_VERSION, bytes });
+  return true;
+}
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 function scheduleSave() {

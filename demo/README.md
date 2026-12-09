@@ -1,7 +1,7 @@
 # Statische Demo (GitHub Pages)
 
-Die echte Oberfläche der App als reine HTML/JS-Seite — ohne Server, ohne
-Login. Zum Herzeigen (z. B. für den Fitness-Coach):
+Die echte Oberfläche der App als reine HTML/JS-Seite — ohne Server,
+Daten per Passwort geschützt. Zum Herzeigen (z. B. für den Fitness-Coach):
 **https://jbecker-it.github.io/mealplan/**
 
 ## Wie funktioniert das?
@@ -20,24 +20,38 @@ Login. Zum Herzeigen (z. B. für den Fitness-Coach):
   IndexedDB. „Zurücksetzen“ im gelben Balken lädt die Demo-Daten neu.
 - Nicht verfügbar: Updates, Backup, Restore (brauchen den Server).
 
-## Eigene Daten verwenden
+## Daten und Passwort
 
-Ohne eigene Datenbank startet die Demo mit den Seed-Daten der App
-(12 Rezepte, ein vorab generierter Plan). Für echte Datensätze:
+Die Demo zeigt echte Datensätze aus einem DB-Export — **verschlüsselt**.
+Beim Öffnen fragt die Seite nach dem Passwort und entschlüsselt die Daten im
+Browser (AES-256-GCM, Schlüssel per PBKDF2-SHA256 mit 600 000 Runden). Ohne
+Passwort ist `demo/demo.db.enc` nur Datensalat. Das Passwort steht nirgends
+im Repo. Nach dem Entsperren merkt sich der Browser die Daten auf diesem Gerät,
+bis „Zurücksetzen“ getippt wird.
 
-1. In der App: Einstellungen → **Backup herunterladen** (`mealplan-….db`)
-2. Datei als `demo/data/mealplan.db` ins Repo legen und committen
-3. Push auf `main` → der Workflow baut und veröffentlicht die Demo
+Daten aktualisieren:
 
-Beim Build werden Passwort-Hash und Sessions entfernt. **Achtung:** Repo und
-Pages-Seite sind öffentlich — alles andere in der Datenbank (Rezepte,
-Profilnamen und Makro-Ziele, REWE-Markt, Plan) ist danach für jeden sichtbar.
+1. In der App: Einstellungen → **Backup herunterladen**
+2. Verschlüsseln (fragt nach dem Passwort, Eingabe unsichtbar):
+   ```bash
+   node demo/encrypt-db.mjs ~/Downloads/mealplan-backup-….db
+   ```
+   Schreibt `demo/data/demo.db.enc` + `demo/data/recipe-ids.txt`. Beim
+   Verschlüsseln werden Passwort-Hash, Sessions und Abhak-Status der
+   Einkaufsliste entfernt; ohne Plan wird einer generiert.
+3. Beide Dateien committen, Push auf `main` → der Workflow veröffentlicht.
+
+Den Export selbst **nie** committen (`demo/data/*.db` ist ignoriert). Ein
+anderes Passwort = einfach mit dem neuen Passwort neu verschlüsseln.
+
+Ohne `demo.db.enc` startet die Demo ohne Passwort mit den Seed-Daten der App.
+Zum lokalen Testen mit einem unverschlüsselten Export:
+`DEMO_DB=~/Downloads/mealplan.db bash demo/build.sh` (nicht veröffentlichen).
 
 ## Lokal bauen und ansehen
 
 ```bash
-bash demo/build.sh                          # Seed-Daten bzw. demo/data/mealplan.db
-DEMO_DB=~/Downloads/mealplan.db bash demo/build.sh   # anderer Export
+bash demo/build.sh                          # demo/data/demo.db.enc bzw. Seed-Daten
 cd out && mkdir -p ../.demo-serve && ln -sfn "$PWD" ../.demo-serve/mealplan \
   && python3 -m http.server -d ../.demo-serve 8080   # → http://localhost:8080/mealplan/
 ```

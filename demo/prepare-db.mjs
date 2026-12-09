@@ -13,8 +13,5 @@ console.log(bytes ? `Demo-DB aus Export: ${src}` : "Kein DB-Export gefunden → 
 const res = await prepare(bytes);
 fs.mkdirSync(path.dirname(dest), { recursive: true });
 fs.writeFileSync(dest, res.bytes);
-// Kochmodus-Seiten: vorhandene IDs + Puffer für in der Demo neu angelegte Rezepte
-const max = Math.max(0, ...res.ids);
-const ids = new Set([...res.ids, ...Array.from({ length: 100 }, (_, i) => max + 1 + i)]);
-fs.writeFileSync(idsFile, [...ids].join(","));
+fs.writeFileSync(idsFile, res.ids.join(","));
 console.log(JSON.stringify(res.stats, null, 2));

@@ -33,6 +33,7 @@ export async function prepare(bytes: Uint8Array | null) {
   r.exec(`
     DELETE FROM session;
     DELETE FROM settings WHERE key = 'auth' OR key LIKE 'update%';
+    DELETE FROM check_state; -- Einkaufsliste startet in der Demo frisch (nichts abgehakt)
   `);
   r.exec("VACUUM");
   const q = (sql: string) => r.exec(sql)[0]?.values ?? [];
