@@ -18,7 +18,7 @@ export default function AuthRedirect() {
         const ct = r.headers.get("content-type") || "";
         const isApi = url.startsWith("/api/") && !url.includes("/api/auth");
         if (isApi && (r.status === 401 || ct.includes("text/html"))) {
-          window.location.href = "/login";
+          window.location.href = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/login`;
         }
         return r;
       });

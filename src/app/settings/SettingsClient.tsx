@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import UpdateSection from "./UpdateSection";
 
+const DEMO = process.env.NEXT_PUBLIC_MP_DEMO === "1";
+
 interface Info {
   counts: {
     recipes: number;
@@ -162,9 +164,11 @@ export default function SettingsClient() {
         )}
       </section>
 
-      <UpdateSection />
+      {/* Statischer Demo-Build: Update/Backup/Restore brauchen den Server */}
+      {!DEMO && <UpdateSection />}
 
       {/* Backup */}
+      {!DEMO && (
       <section className="mb-6 rounded-xl border border-line bg-card/50 p-4">
         <p className="mb-1 text-sm font-semibold">Backup</p>
         <p className="mb-3 text-sm text-muted">
@@ -181,8 +185,10 @@ export default function SettingsClient() {
           Backup herunterladen
         </a>
       </section>
+      )}
 
       {/* Restore */}
+      {!DEMO && (
       <section className="mb-6 rounded-xl border border-amber-500/40 bg-amber-500/5 p-4">
         <p className="mb-1 text-sm font-semibold text-amber-300">
           Wiederherstellen (Restore)
@@ -209,6 +215,7 @@ export default function SettingsClient() {
           </button>
         </div>
       </section>
+      )}
 
       {/* Reset */}
       <section className="rounded-xl border border-red-500/40 bg-red-500/5 p-4">

@@ -13,7 +13,7 @@ export default function LoginClient() {
     fetch("/api/auth")
       .then((r) => r.json())
       .then((d) => {
-        if (d.authed) window.location.href = "/plan";
+        if (d.authed) window.location.href = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/plan`;
         setSetup(!!d.setup);
       });
   }, []);
@@ -31,7 +31,7 @@ export default function LoginClient() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ password: pw }),
     });
-    if (r.ok) window.location.href = "/plan";
+    if (r.ok) window.location.href = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/plan`;
     else {
       const d = await r.json().catch(() => ({}));
       setErr(d.error || "Fehler");
