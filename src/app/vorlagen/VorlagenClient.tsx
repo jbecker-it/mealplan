@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 
 const SLOT_NAMES: Record<string, string> = {
   B: "Frühstück",
@@ -118,7 +119,7 @@ export default function VorlagenClient() {
       <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-slate-900/50 p-4">
         <span className="text-sm">Neue Vorlage anlegen:</span>
         <span className="text-sm text-slate-400">
-          im <a href="/plan" className="text-emerald-400 underline">Wochenplan</a> einplanen →
+          im <Link href="/plan" className="text-emerald-400 underline">Wochenplan</Link> einplanen →
           <span className="ml-2 inline-block rounded-lg bg-slate-800 px-3 py-1.5">„… als Vorlage speichern“</span>
         </span>
       </div>

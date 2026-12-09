@@ -50,3 +50,6 @@ next-env.d.ts
 .mealplan.env
 
 __pycache__/
+
+# statische Demo (demo/build.sh)
+/.demo-serve

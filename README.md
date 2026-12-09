@@ -5,6 +5,10 @@ intelligente Rezept-Kombination für zwei Personen, Einkaufsliste mit
 Zutaten-Deduplizierung. Läuft als einzelner Node-Prozess auf einem LXC —
 kein Docker, kein Root.
 
+**Demo zum Ausprobieren (ohne Installation):**
+https://jbecker-it.github.io/mealplan/ — läuft komplett im Browser,
+Details und eigene Daten: [demo/README.md](demo/README.md)
+
 ## Installation (2 Befehle)
 
 ```bash

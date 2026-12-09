@@ -13,11 +13,35 @@ function buildCommit(): string {
   }
 }
 
+// Statische Demo für GitHub Pages (demo/build.sh setzt MP_DEMO=1):
+// reine HTML/JS-Seiten ohne Server; die API-Routen laufen im Browser
+// (demo/backend). route.ts/manifest.ts werden über pageExtensions
+// ausgeblendet, weil ein statischer Export keine Server-Routen kennt.
+const demo = process.env.MP_DEMO === "1";
+const basePath = demo ? process.env.MP_BASE_PATH || "" : "";
+
 const nextConfig: NextConfig = {
   env: {
     MP_BUILD_COMMIT: buildCommit(),
     MP_BUILD_TIME: new Date().toISOString(),
+    ...(demo
+      ? {
+          NEXT_PUBLIC_MP_DEMO: "1",
+          NEXT_PUBLIC_BASE_PATH: basePath,
+          NEXT_PUBLIC_MP_DEMO_VERSION: process.env.MP_DEMO_VERSION || "0",
+        }
+      : {}),
   },
+  ...(demo
+    ? {
+        output: "export" as const,
+        basePath,
+        trailingSlash: true,
+        images: { unoptimized: true },
+        // *.demo.tsx ersetzt die gleichnamige Seite (z. B. cook/[id]/page.demo.tsx)
+        pageExtensions: ["demo.tsx", "tsx"],
+      }
+    : {}),
 };
 
 export default nextConfig;

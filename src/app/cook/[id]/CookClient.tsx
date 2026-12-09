@@ -40,6 +40,16 @@ export default function CookClient({ id, initialPortions }: { id: number; initia
   const [awake, setAwake] = useState(false);
   const lock = useRef<{ release: () => Promise<void> } | null>(null);
 
+  // Statischer Demo-Build: ?p= kommt nicht vom Server, sondern aus der URL
+  useEffect(() => {
+    if (initialPortions != null || process.env.NEXT_PUBLIC_MP_DEMO !== "1") return;
+    const p = Number(new URLSearchParams(window.location.search).get("p"));
+    if (p > 0) {
+      setPortions(p);
+      setText(String(p).replace(".", ","));
+    }
+  }, [initialPortions]);
+
   useEffect(() => {
     fetch(`/api/recipes/${id}`)
       .then(async (r) => (r.ok ? setRec(await r.json()) : setErr("Rezept nicht gefunden")))
