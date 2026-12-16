@@ -87,6 +87,10 @@ wie bisher per `nohup` (dann ohne Autostart).
 - **Rezepte** per Text-Import (Makros, Zutaten, Zubereitung) oder
   manuell — mit Tags, Favoriten und **Kategorien**
   (Frühstück / Mittag / Abend / Snack — je Rezept wählbar, Default: alle)
+- **Archiv**: „Archivieren“ löscht ein Rezept nicht, es wird nur nicht mehr
+  eingeplant. Rezepte → Filter **„🗄 Archiv“** zeigt alle archivierten Rezepte
+  (mit Zutaten, Zubereitung und Kochmodus); „Wiederherstellen“ holt eines
+  zurück in die Rezeptliste
 - **Wochenplan 2×2**: Template A und B, dauerhaft (unabhängig von der
   Kalenderwoche) — gleiche Rezepte an jedem Wochentag, frei umschaltbar.
   „Neu generieren“ betrifft nur das aktive Template; vorher wird der alte

@@ -15,6 +15,7 @@ interface Rec {
   sugar_g: number | null;
   salt_g: number | null;
   favorite: number;
+  archived?: number; // 1 = archiviert (wird nicht eingeplant)
   tags: string[];
   slots: string[];
   servings_allowed?: number[]; // leer = globale Vorgabe
@@ -67,6 +68,14 @@ export default function RecipesClient() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   // Filter „Für <Profil>“: nur Rezepte, die für dieses Profil NICHT ausgeschlossen sind
   const [forProfile, setForProfile] = useState<number | null>(null);
+  // Archiv-Ansicht: statt der aktiven nur die archivierten Rezepte
+  const [archive, setArchive] = useState(false);
+  const [archivedCount, setArchivedCount] = useState(0);
+  const [note, setNote] = useState("");
+  // Zu welcher Ansicht (aktiv/Archiv) gehört die geladene Liste? Beim
+  // Umschalten nicht kurz die alte Liste unter neuer Überschrift zeigen.
+  const [listArchive, setListArchive] = useState<boolean | null>(null);
+  const loadSeq = useRef(0);
 
   const loadTags = useCallback(() => {
     fetch("/api/tags").then((r) => r.json()).then(setTags).catch(() => {});
@@ -77,10 +86,28 @@ export default function RecipesClient() {
     if (q) p.set("q", q);
     for (const t of tagFilter) p.append("tag", String(t));
     if (favOnly) p.set("fav", "1");
-    fetch(`/api/recipes?${p}`).then((r) => r.json()).then(setRecs).catch(() => {});
-  }, [q, tagFilter, favOnly]);
+    if (archive) p.set("archived", "1");
+    const seq = ++loadSeq.current;
+    fetch(`/api/recipes?${p}`, { cache: "no-store" })
+      .then((r) => r.json())
+      .then((list: Rec[]) => {
+        if (seq !== loadSeq.current) return; // veraltete Antwort
+        setRecs(list);
+        setListArchive(archive);
+      })
+      .catch(() => {});
+  }, [q, tagFilter, favOnly, archive]);
+  const listReady = listArchive === archive;
+
+  const loadArchivedCount = useCallback(() => {
+    fetch("/api/recipes?archived=1", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((a: unknown[]) => setArchivedCount(a.length))
+      .catch(() => {});
+  }, []);
 
   useEffect(load, [load]);
+  useEffect(loadArchivedCount, [loadArchivedCount]);
   useEffect(loadTags, [loadTags]);
   useEffect(() => {
     fetch("/api/profiles")
@@ -96,10 +123,25 @@ export default function RecipesClient() {
   const tagIdByName = (name: string) => tags.find((t) => t.name === name)?.id;
 
   async function remove(id: number) {
-    if (!confirm("Rezept archivieren?")) return;
+    if (!confirm("Rezept archivieren?\n\nEs wird nicht mehr eingeplant, bleibt aber unter „Archiv“ einsehbar und kann wiederhergestellt werden.")) return;
     await fetch(`/api/recipes/${id}`, { method: "DELETE" });
     setSel(null);
     load();
+    loadArchivedCount();
+  }
+
+  async function restore(r: Rec) {
+    const res = await fetch(`/api/recipes/${r.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ archived: false }),
+    });
+    if (!res.ok) return;
+    setSel(null);
+    setNote(`„${r.title}“ wiederhergestellt — steht wieder in der Rezeptliste und kann eingeplant werden.`);
+    setTimeout(() => setNote(""), 5000);
+    load();
+    loadArchivedCount();
   }
 
   async function toggleFav(r: Rec) {
@@ -139,10 +181,14 @@ export default function RecipesClient() {
           className="rounded-lg border border-line bg-card px-3 py-1.5 text-sm outline-none focus:border-accent"
         />
         <span className="flex-1" />
-        <span className="text-sm text-muted">{shown.length} Rezepte</span>
-        <button onClick={() => setShowForm(true)} className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-background hover:opacity-90">
-          + Neu
-        </button>
+        <span className="text-sm text-muted">
+          {listReady ? shown.length : "…"} {archive ? "archivierte " : ""}Rezepte
+        </span>
+        {!archive && (
+          <button onClick={() => setShowForm(true)} className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-background hover:opacity-90">
+            + Neu
+          </button>
+        )}
       </div>
 
       {/* Filter: Favoriten + Tags (mehrere = Rezept muss alle tragen) */}
@@ -152,6 +198,18 @@ export default function RecipesClient() {
           className={`rounded-full px-3 py-1 text-sm ${favOnly ? "bg-warn font-semibold text-background" : "bg-card text-muted hover:text-foreground"}`}
         >
           ★ Favoriten
+        </button>
+        <button
+          onClick={() => {
+            setArchive((v) => !v);
+            setSel(null);
+            setShowForm(false);
+          }}
+          aria-pressed={archive}
+          title={archive ? "Zurück zu den aktiven Rezepten" : "Archivierte Rezepte ansehen"}
+          className={`rounded-full px-3 py-1 text-sm ${archive ? "bg-foreground font-semibold text-background" : "bg-card text-muted hover:text-foreground"}`}
+        >
+          🗄 Archiv <span className="opacity-60">{archivedCount}</span>
         </button>
         {tags.map((t) => (
           <button
@@ -189,6 +247,19 @@ export default function RecipesClient() {
         )}
       </div>
 
+      {archive && (
+        <div className="mb-4 rounded-xl border border-line bg-card2 px-4 py-3 text-sm text-muted">
+          <b className="text-foreground">Archiv:</b> Diese Rezepte werden nicht eingeplant und tauchen
+          nicht in den Austausch-Vorschlägen auf. Antippen zum Ansehen; „Wiederherstellen“ holt ein
+          Rezept zurück in die Rezeptliste.{" "}
+          <button onClick={() => setArchive(false)} className="underline hover:text-foreground">
+            Zurück zu allen Rezepten
+          </button>
+        </div>
+      )}
+
+      {note && <div className="mb-4 rounded-xl bg-accent/15 px-4 py-3 text-sm text-accent">{note}</div>}
+
       {showForm && (
         <div className="mb-4 flex gap-2">
           <input
@@ -204,14 +275,18 @@ export default function RecipesClient() {
         </div>
       )}
 
-      {shown.length === 0 && (
+      {!listReady && <div className="p-10 text-center text-muted">Lade…</div>}
+
+      {listReady && shown.length === 0 && (
         <div className="rounded-xl border border-dashed border-line bg-card p-10 text-center text-muted">
-          Keine Rezepte {tagFilter.length || favOnly || q || forProfile != null ? "für diesen Filter" : "— über „Import“ oder „+ Neu“ anlegen"}.
+          {archive
+            ? `Keine archivierten Rezepte${tagFilter.length || favOnly || q || forProfile != null ? " für diesen Filter" : ""}.`
+            : `Keine Rezepte ${tagFilter.length || favOnly || q || forProfile != null ? "für diesen Filter" : "— über „Import“ oder „+ Neu“ anlegen"}.`}
         </div>
       )}
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {shown.map((r) => (
+        {listReady && shown.map((r) => (
           <div
             key={r.id}
             role="button"
@@ -225,6 +300,9 @@ export default function RecipesClient() {
             <div className="mb-1 flex items-start gap-2">
               <span className={`text-lg ${r.favorite ? "text-warn" : "text-muted/40"}`}>★</span>
               <span className="font-semibold">{r.title}</span>
+              {!!r.archived && (
+                <span className="ml-auto shrink-0 rounded bg-card2 px-1.5 py-0.5 text-[11px] text-muted">archiviert</span>
+              )}
             </div>
             {r.kcal != null ? (
               <div className="text-xs text-muted">
@@ -276,6 +354,7 @@ export default function RecipesClient() {
           onClose={() => setSel(null)}
           onFav={() => toggleFav(sel)}
           onDelete={() => remove(sel.id)}
+          onRestore={() => restore(sel)}
           onSaved={() => {
             load();
             loadTags();
@@ -344,7 +423,7 @@ function TagEditor({ value, onChange, all }: { value: string[]; onChange: (v: st
 }
 
 function Detail({
-  rec, tags, profiles, onClose, onFav, onDelete, onSaved,
+  rec, tags, profiles, onClose, onFav, onDelete, onRestore, onSaved,
 }: {
   rec: Rec;
   tags: Tag[];
@@ -352,6 +431,7 @@ function Detail({
   onClose: () => void;
   onFav: () => void;
   onDelete: () => void;
+  onRestore: () => void;
   onSaved: () => void;
 }) {
   const [d, setD] = useState<RecDetail | null>(null);
@@ -502,9 +582,20 @@ function Detail({
               if (edit) loadDetail();
               setEdit(!edit);
             }} className="rounded-lg bg-card2 px-3 py-1.5 text-sm hover:text-accent">{edit ? "Abbrechen" : "Bearbeiten"}</button>
-          <button onClick={onDelete} className="rounded-lg bg-card2 px-3 py-1.5 text-sm text-danger hover:opacity-80">Archivieren</button>
+          {d.archived ? (
+            <button onClick={onRestore} className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-background hover:opacity-90">
+              Wiederherstellen
+            </button>
+          ) : (
+            <button onClick={onDelete} className="rounded-lg bg-card2 px-3 py-1.5 text-sm text-danger hover:opacity-80">Archivieren</button>
+          )}
           <button onClick={onClose} className="px-2 text-muted hover:text-foreground">✕</button>
         </div>
+        {!!d.archived && (
+          <div className="mb-3 rounded-lg bg-card2 px-3 py-2 text-sm text-muted">
+            🗄 Archiviert — wird nicht eingeplant und nicht als Austausch vorgeschlagen.
+          </div>
+        )}
 
         {!edit ? (
           <div className="space-y-4">
