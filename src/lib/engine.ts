@@ -26,6 +26,12 @@ import { clampServings, sizesFor } from "./servings";
 // (recipe.servings_allowed, z. B. Waffeln nur 1/1.5/2). Bei gemeinsamen Slots
 // wird die Partner-Portion auf die nächstgelegene erlaubte Größe gezogen.
 // Deterministisch: feste Iterationsreihenfolge.
+//
+// FIXIERTE MAHLZEITEN (2026-12-16): Ein fixierter Slot behält sein Rezept —
+// der Optimizer wählt dort nur noch die Portion (aus den erlaubten Größen).
+// Fixierung schlägt alle Filter (Slot, Tags, Ausschluss, archiviert): Sie ist
+// eine bewusste Entscheidung des Nutzers. Gemeinsame Slots (Mittag/Abend bei
+// zwei Profilen) gelten für beide Personen als fixiert.
 
 export interface RecipeOpt {
   id: number;
@@ -217,6 +223,19 @@ function allowed(rec: RecipeOpt, slot: Slot, per: Person, strictInc = true): boo
 
 // Gemeinsame Slots: das Rezept muss für BEIDE Personen erlaubt sein.
 let PERSONS: Person[] = [];
+// Fixierte Mahlzeiten: `${profileId}:${slot}` → Rezept (nur die Portion ist frei)
+let FIXED = new Map<string, RecipeOpt>();
+export const fixedKey = (profileId: number, slot: string) => `${profileId}:${slot}`;
+function fixedFor(per: Person, slot: Slot): RecipeOpt | undefined {
+  const own = FIXED.get(fixedKey(per.id, slot));
+  if (own) return own;
+  // Gemeinsamer Slot: Fixierung beim Partner gilt auch hier (dasselbe Rezept)
+  if (PERSONS.length === 2 && (slot === "M" || slot === "A")) {
+    const other = PERSONS.find((p) => p !== per);
+    if (other) return FIXED.get(fixedKey(other.id, slot));
+  }
+  return undefined;
+}
 const incUsable = new Map<string, boolean>();
 function allowedFor(rec: RecipeOpt, slot: Slot, per: Person, recs: RecipeOpt[]): boolean {
   const key = `${per.id}:${slot}`;
@@ -240,6 +259,9 @@ function candidates(
   avoid?: Set<number>,
   limit = 18
 ): RecipeOpt[] {
+  // Fixierter Slot: einziger Kandidat ist das fixierte Rezept (Portion bleibt frei)
+  const fx = fixedFor(per, slot);
+  if (fx) return [fx];
   let out = recs.filter((r) => allowedShared(r, slot, per, recs) && !(avoid?.has(r.id)));
   // Partner-Filter lässt nichts übrig → wenigstens eigene Filter einhalten.
   // Ein Rezept-Ausschluss des Partners bleibt dabei hart (gemeinsamer Slot
@@ -434,13 +456,16 @@ function rng(seed: number): () => number {
  * Mehrere zufällige Startpunkte; gewählt wird zufällig unter den
  * Ergebnissen, die höchstens 12 % schlechter sind als das beste — so
  * liefert „Neu generieren“ jedes Mal eine andere, aber gute Kombination.
+ * fixed = fixierte Mahlzeiten (Schlüssel fixedKey(profileId, slot)): Rezept
+ * bleibt, nur die Portion wird optimiert.
  */
 export function generateTemplate(
   persons: Person[],
   recipes: RecipeOpt[],
   avoid?: Set<number>,
   seed = Date.now(),
-  previous?: string
+  previous?: string,
+  fixed?: Map<string, RecipeOpt>
 ): { days: PersonDay[]; ms: number } {
   const t0 = Date.now();
   if (!persons.length || !recipes.length) {
@@ -449,6 +474,7 @@ export function generateTemplate(
   const recs = recipes.filter((r) => r.kcal > 0 && r.slots.length > 0);
   if (!recs.length) throw new Error("Keine Rezepte mit kcal-Werten gefunden.");
   PERSONS = persons;
+  FIXED = fixed ?? new Map();
   incUsable.clear();
   const rnd = rng(seed);
   const av = avoid && avoid.size ? avoid : undefined;

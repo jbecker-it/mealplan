@@ -34,6 +34,7 @@ export interface SnapRow {
   slot: string;
   recipe_id: number;
   servings: number;
+  locked?: 1; // fixiert (fehlt = nicht fixiert; ältere Snapshots kennen das Feld nicht)
 }
 
 function upsertStmt() {
@@ -71,12 +72,24 @@ export function setMeal(tpl: Tpl, profileId: number, slot: string, recipeId: num
 }
 
 export function currentRows(tpl: Tpl): SnapRow[] {
-  return db
+  const rows = db
     .prepare(
-      `SELECT profile_id, slot, recipe_id, servings FROM plan_meal
+      `SELECT profile_id, slot, recipe_id, servings, locked FROM plan_meal
        WHERE week_key = ? AND template_id = ? AND day = 0 ORDER BY profile_id, slot`
     )
-    .all(PLAN_KEY, tpl) as SnapRow[];
+    .all(PLAN_KEY, tpl) as Array<SnapRow & { locked: number }>;
+  // „locked“ nur bei fixierten Slots mitführen → Snapshots ohne Fixierung
+  // bleiben im bisherigen Format (Vergleich mit älteren Einträgen).
+  return rows.map(({ locked, ...r }) => (Number(locked) ? { ...r, locked: 1 as const } : r));
+}
+
+/** Mahlzeit fixieren/lösen (alle 7 Tage). Gibt die Zahl der betroffenen Tage zurück. */
+export function setLocked(tpl: Tpl, profileId: number, slot: string, locked: boolean): number {
+  return db
+    .prepare(
+      "UPDATE plan_meal SET locked = ? WHERE week_key = ? AND template_id = ? AND profile_id = ? AND slot = ?"
+    )
+    .run(locked ? 1 : 0, PLAN_KEY, tpl, profileId, slot).changes;
 }
 
 /** Aktuellen Stand eines Templates sichern (nichts tun, wenn leer oder identisch zum letzten Snapshot). */
@@ -107,7 +120,10 @@ export function writeTemplate(tpl: Tpl, rows: SnapRow[]): number {
     if (!SLOTS.includes(r.slot as (typeof SLOTS)[number])) continue;
     const exists = db.prepare("SELECT 1 FROM profile WHERE id = ?").get(r.profile_id);
     if (!exists) continue;
-    if (setMeal(tpl, Number(r.profile_id), r.slot, Number(r.recipe_id), Number(r.servings) || 1)) n++;
+    if (setMeal(tpl, Number(r.profile_id), r.slot, Number(r.recipe_id), Number(r.servings) || 1)) {
+      n++;
+      if (r.locked) setLocked(tpl, Number(r.profile_id), r.slot, true);
+    }
   }
   return n;
 }
@@ -148,16 +164,25 @@ export function loadPersons(): Person[] {
   }));
 }
 
-export function loadRecipeOpts(): RecipeOpt[] {
+/**
+ * Rezepte für Optimizer/Vorschläge: alle aktiven Rezepte mit kcal-Wert.
+ * Mit `ids`: genau diese Rezepte, auch archivierte bzw. ohne kcal — für
+ * fixierte Mahlzeiten, die beim Neu-Generieren erhalten bleiben müssen.
+ */
+export function loadRecipeOpts(ids?: number[]): RecipeOpt[] {
+  if (ids && !ids.length) return [];
+  const where = ids
+    ? `r.id IN (${ids.map(() => "?").join(",")})`
+    : "r.archived = 0 AND r.kcal IS NOT NULL";
   const recs = db
     .prepare(
       `SELECT r.id, r.title, r.slots, r.kcal, r.protein_g, r.carbs_g, r.fat_g,
               r.sugar_g, r.salt_g, r.servings_allowed, r.exclude_profiles,
               (SELECT group_concat(t.name, '|') FROM recipe_tag rt
                JOIN tag t ON t.id = rt.tag_id WHERE rt.recipe_id = r.id) AS tags
-       FROM recipe r WHERE r.archived = 0 AND r.kcal IS NOT NULL`
+       FROM recipe r WHERE ${where}`
     )
-    .all() as Array<Record<string, unknown>>;
+    .all(...(ids ?? [])) as Array<Record<string, unknown>>;
   return recs.map((r) => ({
     id: Number(r.id),
     title: String(r.title),

@@ -41,6 +41,7 @@ export async function GET() {
           slot: r.slot,
           servings: r.servings,
           title: titles.get(Number(r.recipe_id)) ?? "(Rezept gelöscht)",
+          locked: !!r.locked,
         })),
       };
     }),

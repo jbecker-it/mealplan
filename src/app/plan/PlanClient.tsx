@@ -30,6 +30,7 @@ interface Row {
   servings: number;
   servings_allowed?: number[]; // leer = globale Vorgabe
   excluded?: boolean; // Rezept ist für dieses Profil ausgeschlossen
+  locked?: boolean; // fixiert: bleibt beim Neu-Generieren (nur Portion variabel)
   kcal: number;
   p: number;
   c: number;
@@ -59,7 +60,7 @@ interface Snapshot {
   label: string;
   template: string;
   created_at: string;
-  meals: Array<{ profile_id: number; slot: string; servings: number; title: string }>;
+  meals: Array<{ profile_id: number; slot: string; servings: number; title: string; locked?: boolean }>;
 }
 interface Suggestion {
   rank: number;
@@ -79,6 +80,25 @@ interface Suggestion {
 
 function fmt(n: number, d = 0) {
   return n.toLocaleString("de-DE", { maximumFractionDigits: d });
+}
+
+// Schloss-Symbol (geschlossen = fixiert, offen = frei)
+function LockIcon({ locked, className = "" }: { locked: boolean; className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <rect x="5" y="11" width="14" height="10" rx="2" />
+      <path d={locked ? "M8 11V7a4 4 0 0 1 8 0v4" : "M8 11V7a4 4 0 0 1 7.75-1.4"} />
+    </svg>
+  );
 }
 
 // Fortschrittsbalken: Balken = Verbrauch relativ zum Tagesziel (voll = Ziel erreicht).
@@ -198,10 +218,14 @@ export default function PlanClient() {
   };
 
   const generate = async () => {
+    const nLocked = data?.rows.filter((r) => r.locked).length ?? 0;
+    const lockNote = nLocked
+      ? `\n\n${nLocked === 1 ? "1 fixierte Mahlzeit bleibt" : `${nLocked} fixierte Mahlzeiten bleiben`} erhalten — nur die Portion kann sich ändern.`
+      : "";
     if (
       data?.hasPlan &&
       !confirm(
-        `Template ${active} neu generieren?\n\nDas andere Template bleibt unverändert. Der aktuelle Stand von ${active} wird im Verlauf gesichert und kann wiederhergestellt werden.`
+        `Template ${active} neu generieren?${lockNote}\n\nDas andere Template bleibt unverändert. Der aktuelle Stand von ${active} wird im Verlauf gesichert und kann wiederhergestellt werden.`
       )
     )
       return;
@@ -317,6 +341,23 @@ export default function PlanClient() {
     void load();
   };
 
+  // Mahlzeit fixieren/lösen (gemeinsame Slots: für alle Profile)
+  const toggleLock = async (profileId: number, slot: string, locked: boolean) => {
+    if (!data) return;
+    setBusy(`lock-${profileId}-${slot}`);
+    const r = await fetch("/api/plan/lock", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ template: data.template, profileId, slot, locked }),
+    });
+    setBusy(null);
+    if (!r.ok) {
+      const j = await r.json().catch(() => ({}));
+      setMsg({ text: j.error || "Fixieren fehlgeschlagen", kind: "err" });
+    }
+    void load();
+  };
+
   const saveTemplate = async () => {
     if (!data) return;
     if (!tplName.trim()) return;
@@ -391,7 +432,10 @@ export default function PlanClient() {
         Zwei dauerhafte Templates, frei wählbar: <b>A</b> oder <b>B</b> — unabhängig von
         der Kalenderwoche. Innerhalb des Templates ist jeder der 7 Tage identisch. Die{" "}
         <b>Einkaufsliste</b> zeigt nur das ausgewählte Template. Vor jedem Überschreiben
-        wird der alte Stand im <b>Verlauf</b> gesichert.
+        wird der alte Stand im <b>Verlauf</b> gesichert. Mit dem{" "}
+        <LockIcon locked className="inline h-3 w-3 align-[-1px]" /> <b>Schloss</b> fixierst
+        du eine Mahlzeit: Beim Neu-Generieren bleibt das Rezept, nur die Portion kann sich
+        ändern.
       </p>
 
       {msg && (
@@ -446,11 +490,17 @@ export default function PlanClient() {
                 <div className="divide-y divide-white/5">
                   {SLOT_ORDER.map((slot) => {
                     const r = cell(p.id, slot);
+                    const sharedSlot = data.profiles.length > 1 && (slot === "M" || slot === "A");
                     return (
                       // Schmale Karte (Handy, 2-spaltig im Querformat): Name bekommt
                       // eine eigene, umbrechende Zeile; Bedienelemente darunter.
                       // Breite Karte (@xl): alles in einer Zeile wie bisher.
-                      <div key={slot} className="px-4 py-3 @xl:flex @xl:items-center @xl:gap-3 @xl:py-2.5">
+                      <div
+                        key={slot}
+                        className={`px-4 py-3 @xl:flex @xl:items-center @xl:gap-3 @xl:py-2.5 ${
+                          r?.locked ? "bg-amber-500/[0.06]" : ""
+                        }`}
+                      >
                         <div className="flex items-baseline justify-between @xl:contents">
                           <span className="shrink-0 text-[11px] uppercase tracking-wide text-slate-500 @xl:w-20">
                             {SLOT_NAMES[slot]}
@@ -472,7 +522,9 @@ export default function PlanClient() {
                               {r.excluded && (
                                 <span
                                   className="ml-1.5 rounded bg-red-500/20 px-1.5 py-0.5 text-[11px] font-semibold text-red-400"
-                                  title={`Dieses Rezept ist für ${p.name} ausgeschlossen — antippen zum Austauschen oder neu generieren`}
+                                  title={`Dieses Rezept ist für ${p.name} ausgeschlossen — antippen zum Austauschen${
+                                    r.locked ? " oder Fixierung lösen und neu generieren" : " oder neu generieren"
+                                  }`}
                                 >
                                   ⚠ ausgeschlossen
                                 </span>
@@ -498,6 +550,28 @@ export default function PlanClient() {
                                 {fmt(r.kcal, 1)} kcal
                               </span>
                               <span className="flex-1 @xl:hidden" />
+                              <button
+                                onClick={() => void toggleLock(p.id, slot, !r.locked)}
+                                disabled={!!busy}
+                                aria-pressed={!!r.locked}
+                                aria-label={r.locked ? "Fixierung lösen" : "Fixieren"}
+                                title={
+                                  r.locked
+                                    ? `Fixiert — bleibt beim Neu-Generieren erhalten (Portion kann sich ändern).${
+                                        sharedSlot ? " Gilt für alle Profile (gemeinsame Mahlzeit)." : ""
+                                      } Antippen zum Lösen.`
+                                    : `Fixieren — beim Neu-Generieren behalten, nur die Portion kann sich ändern.${
+                                        sharedSlot ? " Gilt für alle Profile (gemeinsame Mahlzeit)." : ""
+                                      }`
+                                }
+                                className={`shrink-0 rounded px-2.5 py-1 transition disabled:opacity-50 @xl:px-1.5 @xl:py-0.5 ${
+                                  r.locked
+                                    ? "bg-amber-500/20 text-amber-300 hover:bg-amber-500/30"
+                                    : "bg-slate-800 text-slate-500 hover:text-white"
+                                }`}
+                              >
+                                <LockIcon locked={!!r.locked} className="h-4 w-4 @xl:h-3.5 @xl:w-3.5" />
+                              </button>
                               <Link
                                 href={`/cook/${r.recipe_id}`}
                                 title="Kochmodus (Portionen frei wählbar)"
@@ -595,7 +669,7 @@ export default function PlanClient() {
                       <span className="font-semibold text-slate-300">{p.name}:</span>{" "}
                       {SLOT_ORDER.map((sl) => snap.meals.find((m) => m.profile_id === p.id && m.slot === sl))
                         .filter(Boolean)
-                        .map((m) => `${m!.title} (${m!.servings}×)`)
+                        .map((m) => `${m!.locked ? "🔒 " : ""}${m!.title} (${m!.servings}×)`)
                         .join(" · ") || "—"}
                     </div>
                   ))}
@@ -634,6 +708,8 @@ export default function PlanClient() {
               Sortiert nach bestem Ersatz für genau diese Position (KH/Fett hart,
               Protein am Ziel, Zucker/Salz best-effort). Der Wechsel gilt für alle
               7 Tage; die Einkaufsliste aktualisiert sich automatisch.
+              {cell(swapSlot.profileId, swapSlot.slot)?.locked &&
+                " Die Mahlzeit ist fixiert — das neue Rezept bleibt dann fixiert."}
             </p>
             {suggestLoading && (
               <div className="animate-pulse text-sm text-slate-500">Lade Vorschläge…</div>

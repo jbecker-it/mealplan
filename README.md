@@ -91,6 +91,12 @@ wie bisher per `nohup` (dann ohne Autostart).
   Kalenderwoche) — gleiche Rezepte an jedem Wochentag, frei umschaltbar.
   „Neu generieren“ betrifft nur das aktive Template; vorher wird der alte
   Stand im **Verlauf** gesichert und ist als A oder B wiederherstellbar
+- **Mahlzeit fixieren**: Schloss-Symbol neben „Kochen“ antippen — beim
+  „Neu generieren“ bleibt das Rezept dieses Slots erhalten, nur die Portion
+  darf der Optimizer anpassen (z. B. Frühstück behalten, Rest neu würfeln).
+  Gemeinsames Mittag-/Abendessen wird für beide Profile fixiert. Austauschen
+  und Portion ändern bleiben von Hand möglich; der Verlauf merkt sich die
+  Fixierung mit
 - **Kochmodus**: Rezept auf beliebig viele Portionen hochrechnen
   (Mengen im Rezept = 1 Portion), Zutaten/Schritte abhaken
 - **Rezept für eine Person ausschließen**: Im Rezept unter „Ausschließen für“
