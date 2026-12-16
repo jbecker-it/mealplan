@@ -222,6 +222,10 @@ function createDb(): DbInstance {
   // Profil-IDs; NULL/leer = für alle erlaubt). Der Plan-Generator und die
   // Austausch-Vorschläge setzen das Rezept nie bei diesen Profilen ein.
   addCol("ALTER TABLE recipe ADD COLUMN exclude_profiles TEXT");
+  // Migration: Mahlzeit fixieren — „Neu generieren“ behält das Rezept dieses
+  // Slots (die Portion darf sich weiterhin ändern). Manuelles Austauschen
+  // und Portion-Ändern bleiben möglich; die Fixierung bleibt dabei bestehen.
+  addCol("ALTER TABLE plan_meal ADD COLUMN locked INTEGER NOT NULL DEFAULT 0");
   try {
     d.prepare("UPDATE settings SET created_at = ? WHERE created_at IS NULL").run(Date.now());
   } catch {
