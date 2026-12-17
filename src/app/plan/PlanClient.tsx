@@ -573,8 +573,9 @@ export default function PlanClient() {
                                 <LockIcon locked={!!r.locked} className="h-4 w-4 @xl:h-3.5 @xl:w-3.5" />
                               </button>
                               <Link
-                                href={`/cook/${r.recipe_id}`}
-                                title="Kochmodus (Portionen frei wählbar)"
+                                // Geplante Portion dieses Slots vorbelegen (im Kochmodus änderbar)
+                                href={`/cook/${r.recipe_id}?p=${r.servings}`}
+                                title={`Kochmodus mit ${fmt(r.servings, 2)} ${r.servings <= 1 ? "Portion" : "Portionen"} laut Plan (dort änderbar)`}
                                 className="shrink-0 rounded bg-slate-800 px-3 py-1 text-xs text-slate-300 hover:text-emerald-400 @xl:px-1.5 @xl:py-0.5 @xl:text-slate-400"
                               >
                                 Kochen
