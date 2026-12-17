@@ -167,7 +167,7 @@ export default function CookClient({ id, initialPortions }: { id: number; initia
       {/* Zutaten */}
       <div className="rounded-2xl border border-line bg-card">
         <div className="border-b border-line px-4 py-2.5 text-sm font-semibold uppercase tracking-wide text-muted">
-          Zutaten für {fmtAmount(portions, "x")} {portions === 1 ? "Portion" : "Portionen"}
+          Zutaten für {fmtAmount(portions, "x")} {portions <= 1 ? "Portion" : "Portionen"}
         </div>
         <ul className="divide-y divide-line">
           {rec.ingredients.map((i) => {
