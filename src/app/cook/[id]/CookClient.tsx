@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { downloadRecipeHtml } from "@/lib/recipeHtml";
+import { QUICK_PORTIONS } from "@/lib/servings";
 import { fmtAmount, fmtQty, parseAmount } from "@/lib/units";
 
 interface IngRow {
@@ -17,6 +19,9 @@ interface Recipe {
   protein_g: number | null;
   carbs_g: number | null;
   fat_g: number | null;
+  sugar_g: number | null;
+  salt_g: number | null;
+  tags: string[];
   ingredients: IngRow[];
   steps: string[];
 }
@@ -24,8 +29,6 @@ interface PlanRow {
   recipe_id: number;
   servings: number;
 }
-
-const QUICK = [1, 2, 3, 4, 6, 8];
 
 // Kochmodus: Rezept (Mengen = 1 Portion) auf beliebig viele Portionen
 // hochrechnen, Zutaten und Schritte abhaken, Bildschirm bleibt an.
@@ -117,6 +120,13 @@ export default function CookClient({ id, initialPortions }: { id: number; initia
         <Link href="/recipes" className="text-sm text-muted hover:text-foreground">← Rezepte</Link>
         <span className="flex-1" />
         {awake && <span className="text-xs text-muted">Bildschirm bleibt an</span>}
+        <button
+          onClick={() => downloadRecipeHtml(rec, portions)}
+          title="Als eigenständige HTML-Datei speichern"
+          className="rounded-lg bg-card2 px-3 py-1.5 text-sm hover:text-accent"
+        >
+          Exportieren
+        </button>
       </div>
       <h1 className="text-2xl font-bold">{rec.title}</h1>
 
@@ -140,7 +150,7 @@ export default function CookClient({ id, initialPortions }: { id: number; initia
           <button onClick={() => setP(portions + 1)} className="h-10 w-10 rounded-lg bg-card2 text-xl font-bold hover:text-accent" aria-label="Mehr">+</button>
         </div>
         <div className="flex flex-wrap gap-1.5">
-          {QUICK.map((q) => (
+          {QUICK_PORTIONS.map((q) => (
             <button key={q} onClick={() => setP(q)} className={btn(portions === q)}>
               {q}
             </button>

@@ -124,7 +124,10 @@ export function toBaseUnit(
   return { amount: a, unit: u };
 }
 
-/** Deutsche Zahl parsen: "1,5", "1.5", "½", "1/2", "1 1/2" → Zahl, sonst null. */
+/**
+ * Deutsche Zahl parsen: "1,5", "1.5", "½", "1/2", "1 1/2" → Zahl, sonst null.
+ * Kopie im Skript des HTML-Exports (lib/recipeHtml.ts) — dort nachziehen.
+ */
 export function parseAmount(raw: string | number | null | undefined): number | null {
   if (raw == null) return null;
   if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
@@ -156,7 +159,10 @@ export function roundAmount(amount: number, unit: string): number {
   return Math.round(amount * 4) / 4;
 }
 
-/** Menge hübsch formatieren: 0.5 → „½“, 1.25 → „1¼“, 250 → „250“. */
+/**
+ * Menge hübsch formatieren: 0.5 → „½“, 1.25 → „1¼“, 250 → „250“.
+ * Kopie im Skript des HTML-Exports (lib/recipeHtml.ts) — dort nachziehen.
+ */
 export function fmtAmount(amount: number, unit: string): string {
   const r = roundAmount(amount, unit);
   if (unit !== "g" && unit !== "ml") {
