@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { downloadRecipeHtml } from "@/lib/recipeHtml";
 import { UNITS, fmtQty } from "@/lib/units";
 import { DEFAULT_SIZES, SIZE_CHOICES } from "@/lib/servings";
 
@@ -574,9 +575,18 @@ function Detail({
           <h2 className="flex-1 text-lg font-bold">{d.title}</h2>
           {msg && <span className="text-sm text-accent">{msg}</span>}
           {!edit && d.ingredients.length > 0 && (
-            <Link href={`/cook/${rec.id}`} className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-background hover:opacity-90">
-              Kochen
-            </Link>
+            <>
+              <Link href={`/cook/${rec.id}`} className="rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-background hover:opacity-90">
+                Kochen
+              </Link>
+              <button
+                onClick={() => downloadRecipeHtml(d, 1)}
+                title="Als eigenständige HTML-Datei speichern"
+                className="rounded-lg bg-card2 px-3 py-1.5 text-sm hover:text-accent"
+              >
+                Exportieren
+              </button>
+            </>
           )}
           <button onClick={() => {
               if (edit) loadDetail();

@@ -10,6 +10,9 @@ export const DEFAULT_SIZES = [0.5, 1, 1.5];
 /** Auswahl im Rezept-Formular. */
 export const SIZE_CHOICES = [0.5, 1, 1.5, 2, 2.5, 3];
 
+/** Portions-Schnellwahl im Kochmodus und im HTML-Export. */
+export const QUICK_PORTIONS = [1, 2, 3, 4, 6, 8];
+
 /** "1,1.5,2" | [1,1.5,2] | null → sortierte, gültige Portionen (leer = globale Vorgabe). */
 export function parseSizes(raw: unknown): number[] {
   if (raw == null) return [];

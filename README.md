@@ -103,6 +103,12 @@ wie bisher per `nohup` (dann ohne Autostart).
   Fixierung mit
 - **Kochmodus**: Rezept auf beliebig viele Portionen hochrechnen
   (Mengen im Rezept = 1 Portion), Zutaten/Schritte abhaken
+- **Rezept exportieren**: „Exportieren“ im Rezept oder im Kochmodus speichert es
+  als einzelne HTML-Datei zum Weitergeben — Portionen wählen und abhaken wie im
+  Kochmodus, ohne App, Login und Internet. Beim Export aus dem Kochmodus ist die
+  dort gewählte Portionszahl voreingestellt. Schnellwahl (1, 2, 3 …) und Abhaken
+  funktionieren auch ohne JavaScript (z. B. Datei-Vorschau am Handy), −/+ und
+  freie Eingabe nur im Browser
 - **Rezept für eine Person ausschließen**: Im Rezept unter „Ausschließen für“
   das Profil antippen (z. B. „Partnerin“) — das Rezept wird dieser Person nie
   eingeplant, auch nicht als gemeinsames Mittag-/Abendessen, und taucht in
